@@ -1,0 +1,255 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="소스 파일">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="헤더 파일">
+      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
+    </Filter>
+    <Filter Include="리소스 파일">
+      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    </Filter>
+    <Filter Include="헤더 파일\Dlg">
+      <UniqueIdentifier>{9f2e713d-e66b-43b0-8f35-46df5cda8267}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="소스 파일\Dlg">
+      <UniqueIdentifier>{7e82b691-5dea-4401-be1f-5e7beac4af38}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="소스 파일\Main">
+      <UniqueIdentifier>{a709e064-6214-4885-9e40-3a492405a3b3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="헤더 파일\Main">
+      <UniqueIdentifier>{65da6f23-ad40-4ff6-a794-a07e76eca379}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="헤더 파일\inl">
+      <UniqueIdentifier>{27b29baf-9f11-4437-9f8c-28e831dc4795}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="헤더 파일\S100">
+      <UniqueIdentifier>{245b9453-003f-45f1-9cad-844a26c9a958}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="소스 파일\S100">
+      <UniqueIdentifier>{b9e93aec-098f-4bbd-ac38-49280eed9427}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="framework.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="MainFrm.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="pch.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="Resource.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="S100Viewer.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="S100ViewerDoc.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="S100ViewerView.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="targetver.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="CMainSetting.h">
+      <Filter>헤더 파일\Dlg</Filter>
+    </ClInclude>
+    <ClInclude Include="S102ViewerSmoke.inl">
+      <Filter>헤더 파일\inl</Filter>
+    </ClInclude>
+    <ClInclude Include="S102ViewerIntegration.inl">
+      <Filter>헤더 파일\inl</Filter>
+    </ClInclude>
+    <ClInclude Include="RegisteredS101Viewer.inl">
+      <Filter>헤더 파일\inl</Filter>
+    </ClInclude>
+    <ClInclude Include="S104ViewerSmoke.inl">
+      <Filter>헤더 파일\S100</Filter>
+    </ClInclude>
+    <ClInclude Include="S102ViewerLayer.h">
+      <Filter>헤더 파일\S100</Filter>
+    </ClInclude>
+    <ClInclude Include="S104ViewerDialog.h">
+      <Filter>헤더 파일\S100</Filter>
+    </ClInclude>
+    <ClInclude Include="S104ViewerIntegration.inl">
+      <Filter>헤더 파일\S100</Filter>
+    </ClInclude>
+    <ClInclude Include="S104ViewerLayer.h">
+      <Filter>헤더 파일\S100</Filter>
+    </ClInclude>
+    <ClInclude Include="ViewerHdf5Gate.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="ViewerRegisteredSources.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="S101ViewerRenderIntegration.inl">
+      <Filter>헤더 파일\inl</Filter>
+    </ClInclude>
+    <ClInclude Include="S101ViewerRenderSmoke.inl">
+      <Filter>헤더 파일\inl</Filter>
+    </ClInclude>
+    <ClInclude Include="S101ViewerRenderWorker.h">
+      <Filter>헤더 파일\inl</Filter>
+    </ClInclude>
+    <ClInclude Include="S111ViewerIntegration.inl">
+      <Filter>헤더 파일\inl</Filter>
+    </ClInclude>
+    <ClInclude Include="ViewerGridSourceSettings.inl">
+      <Filter>헤더 파일\inl</Filter>
+    </ClInclude>
+    <ClInclude Include="S111ViewerLayer.h">
+      <Filter>헤더 파일\S100</Filter>
+    </ClInclude>
+    <ClInclude Include="ViewerChrome.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="ViewerGridSources.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="ViewerNavigationIntegration.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="ViewerSettingsLayout.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="CDisplayRotate.h">
+      <Filter>헤더 파일\Dlg</Filter>
+    </ClInclude>
+    <ClInclude Include="StrRuntimeAdapter.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="MainFrm.cpp">
+      <Filter>소스 파일\Main</Filter>
+    </ClCompile>
+    <ClCompile Include="pch.cpp">
+      <Filter>소스 파일\Main</Filter>
+    </ClCompile>
+    <ClCompile Include="S100Viewer.cpp">
+      <Filter>소스 파일\Main</Filter>
+    </ClCompile>
+    <ClCompile Include="S100ViewerDoc.cpp">
+      <Filter>소스 파일\Main</Filter>
+    </ClCompile>
+    <ClCompile Include="S100ViewerView.cpp">
+      <Filter>소스 파일\Main</Filter>
+    </ClCompile>
+    <ClCompile Include="CMainSetting.cpp">
+      <Filter>소스 파일\Dlg</Filter>
+    </ClCompile>
+    <ClCompile Include="S102ViewerLayer.cpp">
+      <Filter>소스 파일\S100</Filter>
+    </ClCompile>
+    <ClCompile Include="S104ViewerDialog.cpp">
+      <Filter>소스 파일\S100</Filter>
+    </ClCompile>
+    <ClCompile Include="S104ViewerLayer.cpp">
+      <Filter>소스 파일\S100</Filter>
+    </ClCompile>
+    <ClCompile Include="S101ViewerRenderWorker.cpp">
+      <Filter>소스 파일\S100</Filter>
+    </ClCompile>
+    <ClCompile Include="S111ViewerLayer.cpp">
+      <Filter>소스 파일\S100</Filter>
+    </ClCompile>
+    <ClCompile Include="CDisplayRotate.cpp">
+      <Filter>소스 파일\Dlg</Filter>
+    </ClCompile>
+    <ClCompile Include="StrRuntimeAdapter.cpp">
+      <Filter>소스 파일\Main</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="S100Viewer.rc">
+      <Filter>리소스 파일</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="res\nav_large.bmp">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\nav_large_hc.bmp">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\pages.bmp">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\pages_hc.bmp">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\pages_small.bmp">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\pages_small_hc.bmp">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\info.bmp">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\buttons.bmp">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\filelarge.bmp">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\filesmall.bmp">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\main.bmp">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\writelarge.bmp">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\writesmall.bmp">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\S100ViewerDoc.ico">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\S100Viewer.ico">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\Toolbar.bmp">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\Toolbar256.bmp">
+      <Filter>리소스 파일</Filter>
+    </Image>
+    <Image Include="res\large_icon.png">
+      <Filter>리소스 파일</Filter>
+    </Image>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="res\ribbon.mfcribbon-ms">
+      <Filter>리소스 파일</Filter>
+    </None>
+    <None Include="res\S100Viewer.rc2">
+      <Filter>리소스 파일</Filter>
+    </None>
+    <None Include="ViewerChromeIntegration.inl">
+      <Filter>헤더 파일\inl</Filter>
+    </None>
+    <None Include="ViewerChromeSmoke.inl">
+      <Filter>헤더 파일\inl</Filter>
+    </None>
+    <None Include="ViewerNavigationIntegration.inl">
+      <Filter>헤더 파일\inl</Filter>
+    </None>
+    <None Include="ViewerNavigationSurfaceSmoke.inl">
+      <Filter>헤더 파일\inl</Filter>
+    </None>
+  </ItemGroup>
+</Project>
