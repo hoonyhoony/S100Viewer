@@ -12,3 +12,4 @@ Release/
 *.tlog
 *.log
 EOF
+*.aps
