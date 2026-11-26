@@ -146,22 +146,35 @@ void CS100ViewerView::QueueS102(uint32_t viewportWidth,uint32_t viewportHeight,
     view.width=(std::min)(canvasWidth,viewportWidth+256);
     view.height=(std::min)(canvasHeight,viewportHeight+256);
     view.stride=view.width*4;
-    NxGeoBounds bounds{sizeof(NxGeoBounds)};
-    if(nxGetViewBounds(m_context,&bounds)!=NX_OK ||
-        nxScreenToGeo(m_context,viewportWidth*.5,viewportHeight*.5,
-            &view.center_longitude_degrees,&view.center_latitude_degrees)!=NX_OK ||
-        nxGetRotationDegrees(m_context,&view.clockwise_rotation_degrees)!=NX_OK) return;
-    constexpr double radians=3.14159265358979323846/180.0;
-    const double angle=view.clockwise_rotation_degrees*radians;
-    const double span=std::abs(std::cos(angle))*viewportWidth+std::abs(std::sin(angle))*viewportHeight;
-    if(span<=0) return;
-    view.mercator_radians_per_pixel=(bounds.east_longitude_degrees-bounds.west_longitude_degrees)*radians/span;
+    NxPlanarCameraInfo cam{sizeof(cam)};
+    if(nxGetPlanarCamera(m_context,&cam)!=NX_OK) return;
+    view.projection_type=cam.projection_type;
+    if(cam.projection_type!=0) {
+        view.center_longitude_degrees=cam.center_longitude_degrees;
+        view.center_latitude_degrees=cam.center_latitude_degrees;
+        view.projected_center_x=cam.projected_center_x;
+        view.projected_center_y=cam.projected_center_y;
+        view.projected_meters_per_pixel=cam.ground_meters_per_pixel*cam.scale_factor_k;
+        view.clockwise_rotation_degrees=cam.clockwise_rotation_degrees;
+    } else {
+        NxGeoBounds bounds{sizeof(NxGeoBounds)};
+        if(nxGetViewBounds(m_context,&bounds)!=NX_OK ||
+            nxScreenToGeo(m_context,viewportWidth*.5,viewportHeight*.5,
+                &view.center_longitude_degrees,&view.center_latitude_degrees)!=NX_OK ||
+            nxGetRotationDegrees(m_context,&view.clockwise_rotation_degrees)!=NX_OK) return;
+        constexpr double radians=3.14159265358979323846/180.0;
+        const double angle=view.clockwise_rotation_degrees*radians;
+        const double span=std::abs(std::cos(angle))*viewportWidth+std::abs(std::sin(angle))*viewportHeight;
+        if(span<=0) return;
+        view.mercator_radians_per_pixel=(bounds.east_longitude_degrees-bounds.west_longitude_degrees)*radians/span;
+    }
     if(m_s102RequestValid && std::memcmp(&view,&m_s102Submitted,sizeof(view))==0) return;
     NxDepthPortrayalSettings settings{sizeof(NxDepthPortrayalSettings)};
     if(nxGetDepthPortrayalSettings(m_context,&settings)!=NX_OK) return;
     request.settings={sizeof(NxS102DepthPortrayalSettings),settings.four_shades,m_palette,0,
         settings.shallow_contour_meters,settings.safety_contour_meters,settings.deep_contour_meters};
     request.epoch=m_s102Epoch; request.serial=++m_s102Serial;
+    nxGetDisplayScale(m_context,&request.displayScaleDenominator);
     request.adjustMap=m_s104Map && m_s104Ready;request.strict=m_s104Strict;
     request.waterTime=m_s104Time;request.waterEndTime=m_s104Time+int64_t(m_s104RangeHours)*3600;request.forecastGeneration=m_s104ForecastGeneration;
     request.waterDataset=m_s104DatasetChoice?m_s104Datasets[size_t(m_s104DatasetChoice-1)].info.dataset_index:NX_S104_DATASET_AUTO;
@@ -233,25 +246,39 @@ void CS100ViewerView::BlendS102(uint32_t width,uint32_t height)
         return;
     }
     const auto& old=m_s102Frame->request.view;
-    double longitude=0,latitude=0,rotation=0;
+    NxPlanarCameraInfo cam{sizeof(cam)};
+    if(nxGetPlanarCamera(m_context,&cam)!=NX_OK) return;
+    if(old.projection_type!=cam.projection_type) return;
+    double longitude=cam.center_longitude_degrees,latitude=cam.center_latitude_degrees,rotation=cam.clockwise_rotation_degrees;
+    double rpp=0,mpp=0;
     NxGeoBounds bounds{sizeof(NxGeoBounds)};
-    if(nxGetViewBounds(m_context,&bounds)!=NX_OK ||
-        nxScreenToGeo(m_context,width*.5,height*.5,&longitude,&latitude)!=NX_OK ||
-        nxGetRotationDegrees(m_context,&rotation)!=NX_OK) return;
     constexpr double radians=3.14159265358979323846/180.0;
     const double angle=rotation*radians,c=std::cos(angle),s=std::sin(angle);
-    const double rpp=(bounds.east_longitude_degrees-bounds.west_longitude_degrees)*radians/
-        (std::abs(c)*width+std::abs(s)*height);
-    if(std::abs(rotation-old.clockwise_rotation_degrees)>1e-8 ||
-        std::abs(rpp/old.mercator_radians_per_pixel-1)>1e-7) return;
+    if(cam.projection_type!=0) {
+        mpp=cam.ground_meters_per_pixel*cam.scale_factor_k;
+        if(mpp<=0 || !std::isfinite(mpp) || std::abs(rotation-old.clockwise_rotation_degrees)>1e-8 ||
+            std::abs(mpp/old.projected_meters_per_pixel-1)>1e-7) return;
+    } else {
+        if(nxGetViewBounds(m_context,&bounds)!=NX_OK ||
+            nxScreenToGeo(m_context,width*.5,height*.5,&longitude,&latitude)!=NX_OK ||
+            nxGetRotationDegrees(m_context,&rotation)!=NX_OK) return;
+        rpp=(bounds.east_longitude_degrees-bounds.west_longitude_degrees)*radians/
+            (std::abs(c)*width+std::abs(s)*height);
+        if(std::abs(rotation-old.clockwise_rotation_degrees)>1e-8 ||
+            std::abs(rpp/old.mercator_radians_per_pixel-1)>1e-7) return;
+    }
     const auto northing=[](double degrees) {
         constexpr double rad=3.14159265358979323846/180.0;
         constexpr double e=.08181919084262149;
         const double phi=degrees*rad;
         return std::asinh(std::tan(phi))-e*std::atanh(e*std::sin(phi));
     };
-    const double x=(old.center_longitude_degrees-longitude)*radians/rpp;
-    const double y=-(northing(old.center_latitude_degrees)-northing(latitude))/rpp;
+    const double x=(cam.projection_type!=0)
+        ?((old.projected_center_x-cam.projected_center_x)/mpp)
+        :((old.center_longitude_degrees-longitude)*radians/rpp);
+    const double y=(cam.projection_type!=0)
+        ?(-(old.projected_center_y-cam.projected_center_y)/mpp)
+        :(-(northing(old.center_latitude_degrees)-northing(latitude))/rpp);
     const double ox=(double(width)-old.width)*.5+c*x-s*y;
     const double oy=(double(height)-old.height)*.5+s*x+c*y;
     if(!std::isfinite(ox) || !std::isfinite(oy) || std::abs(ox)>1e7 || std::abs(oy)>1e7) return;
@@ -263,14 +290,21 @@ void CS100ViewerView::BlendS102(uint32_t width,uint32_t height)
     if(m_dragging && AsyncFrameEnabled()) {
         // Present only an already coherent composite of this same source/time
         // generation. Never run PC/Lua or a vector composition in a drag paint.
+        const bool sameScale=(cam.projection_type!=0)
+            ?(std::abs(m_s102CompositeView.projected_meters_per_pixel/mpp-1)<1e-7)
+            :(std::abs(m_s102CompositeView.mercator_radians_per_pixel/rpp-1)<1e-7);
         if(m_s102CompositeValid && !m_scenePreparation && m_s102CachedScene==m_traceSceneId &&
             m_s102CachedEpoch==m_s102Frame->request.epoch && m_s102CachedSerial==m_s102Frame->request.serial &&
+            m_s102CompositeView.projection_type==cam.projection_type && sameScale &&
             m_s102CompositePixels.size()==size_t(m_s102CompositeView.width)*m_s102CompositeView.height*4 &&
-            std::abs(m_s102CompositeView.mercator_radians_per_pixel/rpp-1)<1e-7 &&
             std::abs(m_s102CompositeView.clockwise_rotation_degrees-rotation)<1e-8) {
             const auto& cv=m_s102CompositeView;
-            const double dx=(cv.center_longitude_degrees-longitude)*radians/rpp;
-            const double dy=-(northing(cv.center_latitude_degrees)-northing(latitude))/rpp;
+            const double dx=(cam.projection_type!=0)
+                ?((cv.projected_center_x-cam.projected_center_x)/mpp)
+                :((cv.center_longitude_degrees-longitude)*radians/rpp);
+            const double dy=(cam.projection_type!=0)
+                ?(-(cv.projected_center_y-cam.projected_center_y)/mpp)
+                :(-(northing(cv.center_latitude_degrees)-northing(latitude))/rpp);
             const int left=int(std::lround((double(width)-cv.width)*.5+c*dx-s*dy));
             const int top=int(std::lround((double(height)-cv.height)*.5+s*dx+c*dy));
             const int ax=(std::max)(0,left),ay=(std::max)(0,top),bx=(std::min)(int(width),left+int(cv.width)),by=(std::min)(int(height),top+int(cv.height));
@@ -286,7 +320,16 @@ void CS100ViewerView::BlendS102(uint32_t width,uint32_t height)
         m_s102CompositionStatus=L"S-102/WLA: waiting for a settled source frame";
         return;
     }
-    NxS102RenderView current{sizeof(current),width,height,width*4,longitude,latitude,rpp,rotation};
+    NxS102PlanarRenderView current{};
+    current.struct_size=sizeof(current);
+    current.projection_type=cam.projection_type;
+    current.width=width; current.height=height; current.stride=width*4;
+    current.center_longitude_degrees=longitude; current.center_latitude_degrees=latitude;
+    current.mercator_radians_per_pixel=rpp;
+    current.projected_center_x=(cam.projection_type!=0)?cam.projected_center_x:0.0;
+    current.projected_center_y=(cam.projection_type!=0)?cam.projected_center_y:0.0;
+    current.projected_meters_per_pixel=mpp;
+    current.clockwise_rotation_degrees=rotation;
     const auto bytes=std::size_t(width)*height*4;
     if(m_sceneLoaded && !m_scenePreparation && !m_frameDirty && m_s102CompositeValid &&
         m_s102CachedBaseRevision==m_s102BaseRevision && m_s102CachedScene==m_traceSceneId &&
@@ -324,7 +367,42 @@ void CS100ViewerView::BlendS102(uint32_t width,uint32_t height)
         NxBathymetryCompositionReport report{sizeof(report)};
         ++m_s102CompositeMisses;
         NxResult status=NX_ERROR_NOT_READY;
-        if(m_s104Map && m_s102Frame->surface) {
+        if(cam.projection_type!=0) {
+            NxBathymetryPlanarFrame pframe{}; pframe.struct_size=sizeof(pframe);
+            pframe.flags=NX_BATHYMETRY_EVALUATION_ONLY|NX_BATHYMETRY_CLIP_UNVERIFIED;
+            pframe.projection_type=cam.projection_type;
+            pframe.width=width; pframe.height=height; pframe.stride=width*4;
+            pframe.pixels=aligned.data(); pframe.buffer_size=aligned.size();
+            pframe.center_longitude_degrees=cam.center_longitude_degrees;
+            pframe.center_latitude_degrees=cam.center_latitude_degrees;
+            pframe.projected_center_x=cam.projected_center_x;
+            pframe.projected_center_y=cam.projected_center_y;
+            pframe.projected_meters_per_pixel=mpp;
+            pframe.clockwise_rotation_degrees=cam.clockwise_rotation_degrees;
+            pframe.vertical_datum_reference=m_s102Frame->report.vertical_datum_reference;
+            pframe.vertical_datum_code=m_s102Frame->report.vertical_datum_code;
+            if(m_s104Map && m_s102Frame->surface) {
+                const auto surface=m_s102Frame->surface;
+                NxWaterLevelPortrayalReport values{sizeof(values)};
+                if(!EnsureWaterLevelPortrayal(surface,values)) {
+                    m_s102CompositionStatus=m_wlaFailed?L"WLA: preparation failed; original chart retained (F2 details)":L"WLA: preparing corrected chart in background";
+                    return;
+                }
+                std::vector<uint8_t> edge(bytes,0);std::vector<uint16_t> quality(size_t(width)*height,0);
+                for(int row=y0;row<y1;++row) {
+                    std::memcpy(edge.data()+(size_t(row)*width+x0)*4,m_s102Frame->lines.data()+(size_t(row-top)*old.width+x0-left)*4,size_t(x1-x0)*4);
+                    std::memcpy(quality.data()+size_t(row)*width+x0,m_s102Frame->quality.data()+size_t(row-top)*old.width+x0-left,size_t(x1-x0)*2);
+                }
+                NxWaterLevelPlanarFrame combined{sizeof(combined),0,surface->info.identity_low,surface->info.identity_high,pframe,
+                    edge.data(),edge.size(),quality.data(),quality.size()*2,m_s102Frame->request.settings.palette,m_s102Frame->request.settings.four_shades,
+                    m_s102Frame->request.settings.shallow_contour_meters,m_s102Frame->request.settings.safety_contour_meters,m_s102Frame->request.settings.deep_contour_meters};
+                status=MeasureUi(L"wla_raster",[&]{return nxRenderChartWithWaterLevelPlanar(m_context,&combined,width*4,m_presentBits,uint64_t(width)*height*4,&report);});
+                if(status==NX_OK)m_s102CompositionStatus.Format(L"WLA: 수심/등심선/객체 같은 시각 | 속성 적용 %u / 미적용 %u / 품질미확인 %u | 항로 원본",
+                    values.adjusted_count,values.unprocessed_count,values.unconfirmed_count);
+            } else {
+                status=nxRenderChartWithBathymetryPlanar(m_context,&pframe,width*4,m_presentBits,uint64_t(width)*height*4,&report);
+            }
+        } else if(m_s104Map && m_s102Frame->surface) {
             const auto surface=m_s102Frame->surface;
             NxWaterLevelPortrayalReport values{sizeof(values)};
             if(!EnsureWaterLevelPortrayal(surface,values)) {

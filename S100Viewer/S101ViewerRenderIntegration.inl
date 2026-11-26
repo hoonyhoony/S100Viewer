@@ -66,18 +66,21 @@ LRESULT CS100ViewerView::OnAsyncFrameReady(WPARAM,LPARAM) {
     bool accepted=m_context && result->status==NX_OK && (m_displayModeState != ViewerDisplayMode::S57_Only) &&
         (expectedW > 0 && expectedH > 0) && (info.viewport_width == expectedW) && (info.viewport_height == expectedH) &&
         MeasureUi(L"snapshot_check",[&]{return nxIsRenderSnapshotCurrent(m_context,result->request.snapshot->handle,checkFlags,&current);})==NX_OK && current;
-    NxGeoBounds bounds{sizeof(bounds)};double rotation=0;
-    if(accepted)accepted=nxGetViewBounds(m_context,&bounds)==NX_OK && nxGetRotationDegrees(m_context,&rotation)==NX_OK &&
-        std::abs(rotation-info.clockwise_rotation_degrees)<1e-8 &&
-        std::abs((bounds.east_longitude_degrees-bounds.west_longitude_degrees)/(info.bounds.east_longitude_degrees-info.bounds.west_longitude_degrees)-1)<1e-7;
-    if(accepted && isGpu) {
-        uint32_t currentGlobe=0;
-        const bool globeActive=m_context && nxIsGlobeActive(m_context,&currentGlobe)==NX_OK && currentGlobe!=0;
-        if(globeActive) {
-            accepted=false;
-        } else if(std::abs(bounds.west_longitude_degrees-info.bounds.west_longitude_degrees)>1e-7 ||
-           std::abs(bounds.south_latitude_degrees-info.bounds.south_latitude_degrees)>1e-7) {
-            accepted=false;
+    const bool isPolar = IsPolarProjectionActive();
+    uint32_t currentGlobe = 0;
+    const bool globeActive = m_context && nxIsGlobeActive(m_context, &currentGlobe) == NX_OK && currentGlobe != 0;
+    NxGeoBounds bounds{sizeof(bounds)}; double rotation = 0;
+    if (accepted && (isPolar || globeActive)) {
+        accepted = false; // Polar/Globe never adopt Mercator async frames
+    } else if (accepted) {
+        accepted = nxGetViewBounds(m_context, &bounds) == NX_OK && nxGetRotationDegrees(m_context, &rotation) == NX_OK &&
+            std::abs(rotation - info.clockwise_rotation_degrees) < 1e-8 &&
+            std::abs((bounds.east_longitude_degrees - bounds.west_longitude_degrees) / (info.bounds.east_longitude_degrees - info.bounds.west_longitude_degrees) - 1) < 1e-7;
+    }
+    if (accepted && isGpu) {
+        if (std::abs(bounds.west_longitude_degrees - info.bounds.west_longitude_degrees) > 1e-7 ||
+            std::abs(bounds.south_latitude_degrees - info.bounds.south_latitude_degrees) > 1e-7) {
+            accepted = false;
         }
     }
     if (accepted && result->gpu_ready) {

@@ -5,7 +5,7 @@ void CS100ViewerView::RunS104Smoke()
     struct Guard {bool& value;Guard(bool& v):value(v){value=true;}~Guard(){value=false;}} guard(running);
 
     const auto path=m_settingsPath.parent_path()/L"s104-viewer-smoke.txt";
-    static uint64_t rawMapHash=0;static NxS102RenderView rawMapView{};
+    static uint64_t rawMapHash=0;static NxS102PlanarRenderView rawMapView{};
     const auto frameHash=[&](){uint64_t hash=1469598103934665603ULL;
         if(m_s102Frame)for(auto value:m_s102Frame->pixels){hash^=value;hash*=1099511628211ULL;}return hash;};
     const auto finish=[&](const char* text){std::ofstream out(path,std::ios::app);out<<text<<'\n';out.close();KillTimer(11);GetParentFrame()->PostMessage(WM_CLOSE);};

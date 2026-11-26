@@ -30,7 +30,8 @@ public:
         bool adjustMap=false,strict=false;
         int64_t waterTime=0,waterEndTime=0;uint32_t waterDataset=NX_S104_DATASET_AUTO;
         uint64_t forecastGeneration=0;
-        NxS102RenderView view{sizeof(NxS102RenderView)};
+        double displayScaleDenominator=0.0;
+        NxS102PlanarRenderView view{sizeof(NxS102PlanarRenderView)};
         NxS102DepthPortrayalSettings settings{sizeof(NxS102DepthPortrayalSettings)};
     };
     struct Result {

@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "../../NEXORA/NEXORA/NEXORA.S100Core/S100GlobeScale.h"
 #include <commctrl.h>
 #pragma comment(lib, "comctl32.lib")
 #include <set>
@@ -282,6 +283,12 @@ BEGIN_MESSAGE_MAP(CS100ViewerView, CView)
 
     ON_COMMAND(ID_BUTTON_FUNC_ROTATE, &CS100ViewerView::OnDisplayRotate)
     ON_UPDATE_COMMAND_UI(ID_BUTTON_FUNC_ROTATE, &CS100ViewerView::OnUpdateDisplayRotate)
+    ON_COMMAND(ID_BUTTON_FUNC_GLOBE_OVERVIEW, &CS100ViewerView::OnGlobeOverview)
+    ON_UPDATE_COMMAND_UI(ID_BUTTON_FUNC_GLOBE_OVERVIEW, &CS100ViewerView::OnUpdateGlobeOverview)
+    ON_COMMAND(ID_BUTTON_FUNC_OPEN_CHART_HERE, &CS100ViewerView::OnOpenChartHere)
+    ON_UPDATE_COMMAND_UI(ID_BUTTON_FUNC_OPEN_CHART_HERE, &CS100ViewerView::OnUpdateOpenChartHere)
+    ON_COMMAND(ID_BUTTON_FUNC_CLOSE_GLOBE, &CS100ViewerView::OnCloseGlobe)
+    ON_UPDATE_COMMAND_UI(ID_BUTTON_FUNC_CLOSE_GLOBE, &CS100ViewerView::OnUpdateCloseGlobe)
     ON_MESSAGE(WM_USER + 777, &CS100ViewerView::OnStrCameraChanged)
     ON_COMMAND(ID_COMBO_INFO_SCALE, &CS100ViewerView::OnScaleSelection)
 END_MESSAGE_MAP()
@@ -460,7 +467,7 @@ bool CS100ViewerView::LoadViewerSettings()
     }
     }
     m_hasSavedView = hasLatitude && hasLongitude && hasScale &&
-        m_savedLatitude >= -85.0 && m_savedLatitude <= 85.0 &&
+        m_savedLatitude >= -90.0 && m_savedLatitude <= 90.0 &&
         m_savedLongitude >= -180.0 && m_savedLongitude <= 180.0 &&
         m_savedScale >= 1.0 && m_savedScale <= 1000000000.0;
     const auto validDepth = [](double meters) {
@@ -494,19 +501,30 @@ bool CS100ViewerView::LoadViewerSettings()
 bool CS100ViewerView::SaveViewerView()
 {
     if (wcsstr(GetCommandLineW(), L"--s111-viewer-smoke")) return true;
-    if ((wcsstr(GetCommandLineW(), L"--s104-viewer-smoke") && !m_s104SmokeSave) || wcsstr(GetCommandLineW(), L"--s102-viewer-smoke") || wcsstr(GetCommandLineW(), L"--alaska-viewer-smoke")) return true;
+    if ((wcsstr(GetCommandLineW(), L"--s104-viewer-smoke") && !m_s104SmokeSave) || (wcsstr(GetCommandLineW(), L"--globe-viewmode-smoke") && !m_globeSmokeAllowSave) || wcsstr(GetCommandLineW(), L"--s102-viewer-smoke") || wcsstr(GetCommandLineW(), L"--alaska-viewer-smoke") || wcsstr(GetCommandLineW(), L"--polar-drag-smoke") || wcsstr(GetCommandLineW(), L"--polar-auto-smoke") || wcsstr(GetCommandLineW(), L"--polar-s102-smoke") || wcsstr(GetCommandLineW(), L"--polar-s104-smoke") || wcsstr(GetCommandLineW(), L"--polar-s111-smoke")) return true;
     if (!m_context || m_settingsPath.empty()) return false;
     NxDepthPortrayalSettings depth{ sizeof(NxDepthPortrayalSettings) };
     if (nxGetDepthPortrayalSettings(m_context, &depth) != NX_OK) return false;
-    NxGeoBounds view{ sizeof(NxGeoBounds) };
-    double scale = 0.0;
-    const bool haveView = nxGetViewBounds(m_context, &view) == NX_OK &&
-        nxGetDisplayScale(m_context, &scale) == NX_OK;
-    double latitude=0.0,longitude=0.0;
-    CRect client; GetClientRect(&client);
-    if(nxScreenToGeo(m_context,client.Width()*.5,client.Height()*.5,&longitude,&latitude)!=NX_OK) return false;
-    const bool saveView = haveView && std::isfinite(latitude) &&
-        std::isfinite(longitude) && std::isfinite(scale);
+    double saveLat = 0.0, saveLon = 0.0, saveScale = 0.0;
+    bool saveView = false;
+    if (m_globeOverviewMode && m_preGlobeCamera.valid) {
+        saveLat = m_preGlobeCamera.center_latitude_degrees;
+        saveLon = m_preGlobeCamera.center_longitude_degrees;
+        saveScale = m_preGlobeCamera.display_scale;
+        saveView = std::isfinite(saveLat) && std::isfinite(saveLon) && std::isfinite(saveScale) && saveScale > 0.0;
+    } else {
+        NxPlanarCameraInfo camera{sizeof(camera)};
+        double scale = 0.0;
+        saveView = nxGetPlanarCamera(m_context, &camera) == NX_OK &&
+            nxGetDisplayScale(m_context, &scale) == NX_OK &&
+            std::isfinite(camera.center_latitude_degrees) &&
+            std::isfinite(camera.center_longitude_degrees) && std::isfinite(scale);
+        if (saveView) {
+            saveLat = camera.center_latitude_degrees;
+            saveLon = camera.center_longitude_degrees;
+            saveScale = scale;
+        }
+    }
 
     std::ifstream input(m_settingsPath, std::ios::binary);
     if (!input) return false;
@@ -522,9 +540,9 @@ bool CS100ViewerView::SaveViewerView()
         return text.str();
     };
     if (saveView) {
-        viewer["view_center_latitude"] = number(latitude);
-        viewer["view_center_longitude"] = number(longitude);
-        viewer["view_scale"] = number(scale);
+        viewer["view_center_latitude"] = number(saveLat);
+        viewer["view_center_longitude"] = number(saveLon);
+        viewer["view_scale"] = number(saveScale);
     }
     viewer["depth_four_shades"] = depth.four_shades ? "true" : "false";
     viewer["depth_safety_depth_meters"] = number(depth.safety_depth_meters);
@@ -556,17 +574,20 @@ void CS100ViewerView::InitializeViewerView(uint32_t width, uint32_t height)
     if (nxRenderChart(m_context, width, height, width * 4, scratch.data(), scratch.size()) != NX_OK) return;
     double initialScale = 0.0;
     (void)nxGetDisplayScale(m_context, &initialScale);
-    NxGeoBounds target{ sizeof(NxGeoBounds), 0, 120.0, 31.0, 134.0, 40.0 };
     if (m_hasSavedView) {
-        target = { sizeof(NxGeoBounds), 0, m_savedLongitude - 0.5, m_savedLatitude - 0.5,
-            m_savedLongitude + 0.5, m_savedLatitude + 0.5 };
+        // Restoring a center via artificial longitude/latitude bounds fails
+        // near the date line or a pole. Use the saved camera directly.
+        if (std::abs(m_savedLatitude) > 85.0) {
+            const uint32_t polar = m_savedLatitude > 0.0 ? NX_PROJECTION_POLAR_NORTH : NX_PROJECTION_POLAR_SOUTH;
+            if (nxSetPlanarProjection(m_context, polar) != NX_OK) return;
+        }
+        if (nxSetViewCenter(m_context, m_savedLongitude, m_savedLatitude) != NX_OK ||
+            nxSetDisplayScale(m_context, m_savedScale) != NX_OK) return;
+        (void)EvaluateAutoPlanarProjection(true);
+    } else {
+        const NxGeoBounds korea{sizeof(korea), 0, 120.0, 31.0, 134.0, 40.0};
+        if (nxSetViewBounds(m_context, &korea) != NX_OK) return;
     }
-    if (nxSetViewBounds(m_context, &target) != NX_OK) return;
-    if (m_hasSavedView) (void)nxSetViewCenter(m_context, m_savedLongitude, m_savedLatitude);
-    // A fresh install keeps the original globe zoom, centered over Korea.
-    // Subsequent launches restore the exact denominator saved at shutdown.
-    const double targetScale = m_hasSavedView ? m_savedScale : initialScale;
-    if (targetScale > 0.0) (void)nxSetDisplayScale(m_context, targetScale);
     ScheduleSceneReload(false, true);
 }
 
@@ -584,6 +605,11 @@ bool CS100ViewerView::OpenWorldMap()
     if (result == NX_OK) result = nxSetDisplayMode(m_context, m_displayMode);
     const std::string world = Utf8(m_worldShp);
     if (result == NX_OK) result = nxSetWorldBackground(m_context, world.c_str());
+    if (result == NX_OK) {
+        const uint32_t initialPolicy = wcsstr(GetCommandLineW(), L"--globe-continuity-only")
+            ? NX_VIEW_MODE_AUTO_GLOBE : NX_VIEW_MODE_EXPLICIT_PLANAR;
+        result = nxSetViewModePolicy(m_context, initialPolicy);
+    }
     if (result == NX_OK && m_preparedCacheEnabled) {
         const std::string directory = Utf8(m_preparedCacheDirectory);
         NxPreparedCacheOptions cache{};
@@ -656,6 +682,40 @@ void CS100ViewerView::OnInitialUpdate()
         GetParentFrame()->ShowWindow(SW_SHOWNORMAL);
         GetParentFrame()->SetWindowPos(nullptr,50,50,1100,800,SWP_NOZORDER|SWP_NOACTIVATE);
         SetTimer(10,150,nullptr);
+    }
+    if (wcsstr(GetCommandLineW(), L"--projection-auto")) {
+        m_projectionPolicy = ViewerProjectionPolicy::Auto;
+    }
+    if (wcsstr(GetCommandLineW(), L"--polar-drag-smoke")) {
+        GetParentFrame()->ShowWindow(SW_SHOWNORMAL);
+        GetParentFrame()->SetWindowPos(nullptr,50,50,1100,800,SWP_NOZORDER|SWP_NOACTIVATE);
+        SetTimer(30,150,nullptr);
+    }
+    if (wcsstr(GetCommandLineW(), L"--polar-auto-smoke")) {
+        m_projectionPolicy = ViewerProjectionPolicy::Auto;
+        GetParentFrame()->ShowWindow(SW_SHOWNORMAL);
+        GetParentFrame()->SetWindowPos(nullptr,50,50,1100,800,SWP_NOZORDER|SWP_NOACTIVATE);
+        SetTimer(31,150,nullptr);
+    }
+    if (wcsstr(GetCommandLineW(), L"--polar-s102-smoke")) {
+        GetParentFrame()->ShowWindow(SW_SHOWNORMAL);
+        GetParentFrame()->SetWindowPos(nullptr,50,50,1100,800,SWP_NOZORDER|SWP_NOACTIVATE);
+        SetTimer(32,150,nullptr);
+    }
+    if (wcsstr(GetCommandLineW(), L"--polar-s104-smoke")) {
+        GetParentFrame()->ShowWindow(SW_SHOWNORMAL);
+        GetParentFrame()->SetWindowPos(nullptr,50,50,1100,800,SWP_NOZORDER|SWP_NOACTIVATE);
+        SetTimer(33,150,nullptr);
+    }
+    if (wcsstr(GetCommandLineW(), L"--polar-s111-smoke")) {
+        GetParentFrame()->ShowWindow(SW_SHOWNORMAL);
+        GetParentFrame()->SetWindowPos(nullptr,50,50,1100,800,SWP_NOZORDER|SWP_NOACTIVATE);
+        SetTimer(34,150,nullptr);
+    }
+    if (wcsstr(GetCommandLineW(), L"--globe-viewmode-smoke")) {
+        GetParentFrame()->ShowWindow(SW_SHOWNORMAL);
+        GetParentFrame()->SetWindowPos(nullptr,50,50,1200,800,SWP_NOZORDER|SWP_NOACTIVATE);
+        SetTimer(35,150,nullptr);
     }
     if (wcsstr(GetCommandLineW(), L"--drag-benchmark") != nullptr || wcsstr(GetCommandLineW(), L"--async-drag-smoke")) {
         m_renderBackend = "bgra";
@@ -742,9 +802,14 @@ NxResult CS100ViewerView::BeginExchangeScenePreparation(bool progressive)
     const fs::path update = m_sources.S101UpdateCatalogue();
     const fs::path permit = m_sources.s101Permit;
     const std::string signaturePath=Utf8(m_sources.s101Signature);
+    NxPlanarCameraInfo polarCam{ sizeof(polarCam) };
+    const bool polarActive = IsPolarProjectionActive(&polarCam);
     NxGeoBounds view{}; view.struct_size = sizeof(view);
-    NxResult result = nxGetViewBounds(m_context, &view);
-    if (result != NX_OK) return result;
+    NxResult result = NX_OK;
+    if (!polarActive) {
+        result = nxGetViewBounds(m_context, &view);
+        if (result != NX_OK) return result;
+    }
 
     const std::string fcPath = Utf8(fc), pcPath = Utf8(pc), basePath = Utf8(base), updatePath = Utf8(update), permitPath = Utf8(permit);
     NxExchangeSceneOptions options{};
@@ -753,6 +818,12 @@ NxResult CS100ViewerView::BeginExchangeScenePreparation(bool progressive)
     /* One scale band is selected internally; retain all visible Cells in that
        band up to the public scene limit to avoid arbitrary coverage holes. */
     const auto movedSincePass = [&] {
+        if (polarActive) {
+            return !m_preparingPolarActive ||
+                polarCam.projection_type != m_preparingPolarCamera.projection_type ||
+                std::abs(polarCam.projected_center_x - m_preparingPolarCamera.projected_center_x) > 1e-3 ||
+                std::abs(polarCam.projected_center_y - m_preparingPolarCamera.projected_center_y) > 1e-3;
+        }
         constexpr double tolerance = 1e-8;
         return std::abs(view.west_longitude_degrees - m_preparingSceneView.west_longitude_degrees) > tolerance ||
             std::abs(view.east_longitude_degrees - m_preparingSceneView.east_longitude_degrees) > tolerance ||
@@ -776,12 +847,14 @@ NxResult CS100ViewerView::BeginExchangeScenePreparation(bool progressive)
     ConfigureRegisteredRequest(options);
     options.bounds = view;
     NxGeoBounds selection = view;
-    const double longitudeMargin = (view.east_longitude_degrees - view.west_longitude_degrees) * 0.20;
-    const double latitudeMargin = (view.north_latitude_degrees - view.south_latitude_degrees) * 0.20;
-    selection.west_longitude_degrees = (std::max)(-180.0, view.west_longitude_degrees - longitudeMargin);
-    selection.east_longitude_degrees = (std::min)(180.0, view.east_longitude_degrees + longitudeMargin);
-    selection.south_latitude_degrees = (std::max)(-90.0, view.south_latitude_degrees - latitudeMargin);
-    selection.north_latitude_degrees = (std::min)(90.0, view.north_latitude_degrees + latitudeMargin);
+    if (!polarActive) {
+        const double longitudeMargin = (view.east_longitude_degrees - view.west_longitude_degrees) * 0.20;
+        const double latitudeMargin = (view.north_latitude_degrees - view.south_latitude_degrees) * 0.20;
+        selection.west_longitude_degrees = (std::max)(-180.0, view.west_longitude_degrees - longitudeMargin);
+        selection.east_longitude_degrees = (std::min)(180.0, view.east_longitude_degrees + longitudeMargin);
+        selection.south_latitude_degrees = (std::max)(-90.0, view.south_latitude_degrees - latitudeMargin);
+        selection.north_latitude_degrees = (std::min)(90.0, view.north_latitude_degrees + latitudeMargin);
+    }
     const auto beginStarted = GetTickCount64();
     const uint64_t sourceGestureId = m_sceneScheduledAt ? m_traceScheduledGestureId :
         (m_dragging ? m_traceGestureId : 0);
@@ -798,6 +871,9 @@ NxResult CS100ViewerView::BeginExchangeScenePreparation(bool progressive)
     result = progressive ? nxBeginProgressiveViewportScenePreparation(m_context, &options, &selection, &m_scenePreparation)
         : nxBeginViewportScenePreparation(m_context, &options, &selection, &m_scenePreparation);
     m_sceneBeginMs = GetTickCount64() - beginStarted;
+    if (result == NX_OK) SetStatus(L"S-101 ENC loading");
+    else if (result == NX_ERROR_NOT_FOUND)
+        SetStatus(L"No S-101 ENC coverage in this view");
     ++m_traceSceneId;
     m_traceSceneGestureId = sourceGestureId;
     if (ViewerTraceEnabled()) {
@@ -812,6 +888,8 @@ NxResult CS100ViewerView::BeginExchangeScenePreparation(bool progressive)
     m_sceneWorkerStartedAt = GetTickCount64();
     m_sceneProcessCpuStarted100ns = ProcessCpuTime100ns();
     m_preparingSceneView = view;
+    m_preparingPolarActive = polarActive;
+    m_preparingPolarCamera = polarCam;
     m_preparingSceneScale = 0.0;
     (void)nxGetDisplayScale(m_context, &m_preparingSceneScale);
     m_scenePollTimer = SetTimer(kScenePollTimer, kScenePollIntervalMilliseconds, nullptr);
@@ -829,6 +907,8 @@ bool CS100ViewerView::ReportLoadedScene(const NxSceneReport& report)
     m_sceneLoaded = true;
     m_loadedSceneView = m_preparingSceneView;
     m_loadedSceneScale = m_preparingSceneScale;
+    m_loadedPolarActive = m_preparingPolarActive;
+    m_loadedPolarCamera = m_preparingPolarCamera;
     m_hudCellCount=report.selected_cells;
     CString text;
     text.Format(L"S-101 loaded - Cells: %u, updates: %u, PC fallbacks: %u", report.selected_cells, report.applied_updates, report.portrayal_fallbacks);
@@ -1065,10 +1145,182 @@ bool CS100ViewerView::NeedsSceneReload() const
     return m_context && nxNeedsExchangeSceneReload(m_context, &needed) == NX_OK && needed != 0;
 }
 
+bool CS100ViewerView::IsPolarProjectionActive(NxPlanarCameraInfo* outCamera) const
+{
+    if (!m_context) return false;
+    NxPlanarCameraInfo cam{ sizeof(cam) };
+    if (nxGetPlanarCamera(m_context, &cam) != NX_OK) return false;
+    if (outCamera) *outCamera = cam;
+    return cam.projection_type != NX_PROJECTION_MERCATOR;
+}
+
+bool CS100ViewerView::SwitchPlanarProjection(uint32_t targetProjection, bool skipReload)
+{
+    if (!m_context || targetProjection > 2u) return false;
+    if (targetProjection != NX_PROJECTION_MERCATOR && m_displayModeState != ViewerDisplayMode::S101_Only) {
+        SetStatus(L"Dual Fuel / S-57 모드에서는 Polar 투영으로 전환할 수 없습니다.");
+        return false;
+    }
+    NxPlanarCameraInfo before{ sizeof(before) };
+    if (nxGetPlanarCamera(m_context, &before) != NX_OK) return false;
+    if (before.projection_type == targetProjection) return false;
+
+    const auto started = std::chrono::steady_clock::now();
+    if (nxSetPlanarProjection(m_context, targetProjection) != NX_OK) {
+        SetStatus(Diagnostic(m_context, NX_ERROR_RENDER));
+        return false;
+    }
+    ++m_autoTransitionCount;
+    ResetProjectionPresentation();
+    const double stallMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    m_lastSwitchFnMs = stallMs;
+    m_maxSwitchUiStallMs = (std::max)(m_maxSwitchUiStallMs, stallMs);
+    if (!skipReload) {
+        ScheduleSceneReload(false, true);
+    }
+    return true;
+}
+
+void CS100ViewerView::ResetProjectionPresentation()
+{
+    ++m_s111Serial;
+    m_s111Values.clear();
+    m_s111ArrowSegments.clear();
+    m_s111Signature.clear();
+    m_s111QueryCameraKey.clear();
+    m_s111ArrowView.clear();
+    m_s111Drawn = 0;
+    m_s111PointPending = false;
+    if (m_asyncRender) {
+        m_asyncRender->Cancel();
+        m_asyncRequestValid = false;
+    }
+    m_asyncFront.reset();
+    m_pixels.clear();
+    if (m_lastFrameWasGpu) {
+        m_lastFrameWasGpu = false;
+        if (m_mapGpuHwnd) ::ShowWindow(m_mapGpuHwnd, SW_HIDE);
+    }
+    m_frameDirty = true;
+    m_expandFrameDue = false;
+    m_frameOffset = CPoint(0, 0);
+    m_lastProjectionSwitchAt = GetTickCount64();
+    m_firstFrameAfterSwitchPending = true;
+}
+
+bool CS100ViewerView::EvaluateAutoPlanarProjection(bool deferReload)
+{
+    if (!m_context || m_projectionPolicy != ViewerProjectionPolicy::Auto) return false;
+
+    if (m_displayModeState != ViewerDisplayMode::S101_Only) {
+        if (IsPolarProjectionActive()) {
+            return SwitchPlanarProjection(NX_PROJECTION_MERCATOR, deferReload);
+        }
+        return false;
+    }
+
+    uint32_t globeActiveFlag = 0;
+    if (nxIsGlobeActive(m_context, &globeActiveFlag) == NX_OK && globeActiveFlag != 0) {
+        return false;
+    }
+
+    NxPlanarCameraInfo cam{ sizeof(cam) };
+    if (nxGetPlanarCamera(m_context, &cam) != NX_OK) return false;
+
+    // 2. Evaluate center latitude + viewport edges + pole visibility
+    constexpr double kEnterPolarCenterLat = 75.0;
+    constexpr double kEnterPolarEdgeLat = 80.0;
+    constexpr double kExitPolarCenterLat = 70.0;
+    constexpr double kExitPolarEdgeLat = 75.0;
+
+    double maxAbsLat = std::abs(cam.center_latitude_degrees);
+    bool coversPole = false;
+    CRect client;
+    GetClientRect(&client);
+    const double vw = (m_viewWidth > 0) ? static_cast<double>(m_viewWidth) : static_cast<double>(client.Width());
+    const double vh = (m_viewHeight > 0) ? static_cast<double>(m_viewHeight) : static_cast<double>(client.Height());
+    if (vw > 0.0 && vh > 0.0) {
+        const double pts[6][2] = {
+            {0.0, 0.0}, {vw, 0.0}, {vw, vh}, {0.0, vh}, {vw * 0.5, 0.0}, {vw * 0.5, vh}
+        };
+        for (const auto& pt : pts) {
+            double lon = 0.0, lat = 0.0;
+            if (nxCameraScreenToGeo(m_context, pt[0], pt[1], &lon, &lat) == NX_OK && std::isfinite(lat)) {
+                maxAbsLat = (std::max)(maxAbsLat, std::abs(lat));
+            }
+        }
+        if (cam.projection_type != NX_PROJECTION_MERCATOR) {
+            const double poleLat = (cam.projection_type == NX_PROJECTION_POLAR_NORTH) ? 90.0 : -90.0;
+            double px = 0.0, py = 0.0;
+            if (nxCameraGeoToScreen(m_context, 0.0, poleLat, &px, &py) == NX_OK &&
+                px >= 0.0 && px <= vw && py >= 0.0 && py <= vh) {
+                coversPole = true;
+                maxAbsLat = 90.0;
+            }
+        }
+    }
+
+    if (cam.projection_type == NX_PROJECTION_MERCATOR) {
+        if (std::abs(cam.center_latitude_degrees) >= kEnterPolarCenterLat || maxAbsLat >= kEnterPolarEdgeLat) {
+            const uint32_t target = (cam.center_latitude_degrees >= 0.0) ? NX_PROJECTION_POLAR_NORTH : NX_PROJECTION_POLAR_SOUTH;
+            return SwitchPlanarProjection(target, deferReload);
+        }
+    } else {
+        if (!coversPole && std::abs(cam.center_latitude_degrees) <= kExitPolarCenterLat && maxAbsLat <= kExitPolarEdgeLat) {
+            return SwitchPlanarProjection(NX_PROJECTION_MERCATOR, deferReload);
+        }
+    }
+    return false;
+}
+
+void CS100ViewerView::ToggleAutoPlanarProjection()
+{
+    if (!m_context) return;
+    if (m_projectionPolicy == ViewerProjectionPolicy::Auto) {
+        NxPlanarCameraInfo cam{ sizeof(cam) };
+        if (nxGetPlanarCamera(m_context, &cam) == NX_OK) {
+            m_projectionPolicy = (cam.projection_type == NX_PROJECTION_POLAR_NORTH) ? ViewerProjectionPolicy::ManualPolarNorth
+                : (cam.projection_type == NX_PROJECTION_POLAR_SOUTH) ? ViewerProjectionPolicy::ManualPolarSouth
+                : ViewerProjectionPolicy::ManualMercator;
+        } else {
+            m_projectionPolicy = ViewerProjectionPolicy::ManualMercator;
+        }
+        SetStatus(L"Projection Policy: Manual");
+    } else {
+        m_projectionPolicy = ViewerProjectionPolicy::Auto;
+        SetStatus(L"Projection Policy: Auto");
+        EvaluateAutoPlanarProjection();
+    }
+    UpdateNavigation();
+    RedrawMap();
+}
+
+void CS100ViewerView::CycleManualPlanarProjection()
+{
+    if (!m_context) return;
+    if (m_displayModeState != ViewerDisplayMode::S101_Only) {
+        SetStatus(L"Dual Fuel / S-57 모드에서는 Polar 투영으로 전환할 수 없습니다.");
+        return;
+    }
+    NxPlanarCameraInfo cam{ sizeof(cam) };
+    if (nxGetPlanarCamera(m_context, &cam) != NX_OK) return;
+    const uint32_t nextProj = (cam.projection_type + 1u) % 3u;
+    m_projectionPolicy = (nextProj == NX_PROJECTION_POLAR_NORTH) ? ViewerProjectionPolicy::ManualPolarNorth
+        : (nextProj == NX_PROJECTION_POLAR_SOUTH) ? ViewerProjectionPolicy::ManualPolarSouth
+        : ViewerProjectionPolicy::ManualMercator;
+    if (!SwitchPlanarProjection(nextProj, false)) return;
+    const wchar_t* names[] = { L"Mercator (Manual)", L"Polar North UPS (Manual)", L"Polar South UPS (Manual)" };
+    SetStatus(CString(L"Projection: ") + names[nextProj]);
+    UpdateNavigation();
+    RedrawMap();
+}
+
 void CS100ViewerView::ScheduleSceneReload(bool afterDragRelease, bool immediate)
 {
     if (wcsstr(GetCommandLineW(), L"--s102-viewer-smoke")) return;
     if (!m_context || m_sources.s101Root.empty()) return;
+    uint32_t globe = 0;
+    if (nxIsGlobeActive(m_context, &globe) == NX_OK && globe) return;
     // Keep map interaction responsive: start new Cell work after the pointer
     // pauses or the button is released. The cached overscan frame still moves
     // continuously while dragging.
@@ -1078,19 +1330,32 @@ void CS100ViewerView::ScheduleSceneReload(bool afterDragRelease, bool immediate)
         if (nxIsViewportScenePreparationRelevant(m_context, m_scenePreparation, &relevant) == NX_OK && relevant) return;
     }
     if (m_sceneLoaded && !m_expandScenePending && !NeedsSceneReload()) return;
-    NxGeoBounds current{};
-    current.struct_size = sizeof(current);
-    if (nxGetViewBounds(m_context, &current) != NX_OK || !IsChartLoadingView(current)) return;
-    if (m_sceneLoaded && !m_expandScenePending && m_loadedSceneScale > 0.0) {
+    NxPlanarCameraInfo polarCam{ sizeof(polarCam) };
+    const bool polarActive = IsPolarProjectionActive(&polarCam);
+    if (!polarActive) {
+        NxGeoBounds current{};
+        current.struct_size = sizeof(current);
+        if (nxGetViewBounds(m_context, &current) != NX_OK || !IsChartLoadingView(current)) return;
+        if (m_sceneLoaded && !m_expandScenePending && m_loadedSceneScale > 0.0 && !m_loadedPolarActive) {
+            double scale = 0.0;
+            if (nxGetDisplayScale(m_context, &scale) == NX_OK) {
+                constexpr double boundsTolerance = 1e-7;
+                const bool unchanged = std::abs(current.west_longitude_degrees - m_loadedSceneView.west_longitude_degrees) < boundsTolerance &&
+                    std::abs(current.east_longitude_degrees - m_loadedSceneView.east_longitude_degrees) < boundsTolerance &&
+                    std::abs(current.south_latitude_degrees - m_loadedSceneView.south_latitude_degrees) < boundsTolerance &&
+                    std::abs(current.north_latitude_degrees - m_loadedSceneView.north_latitude_degrees) < boundsTolerance &&
+                    std::abs(scale - m_loadedSceneScale) <= m_loadedSceneScale * 1e-5;
+                if (unchanged) return; // A failed coverage retry needs a new view or an explicit R request.
+            }
+        }
+    } else if (m_sceneLoaded && !m_expandScenePending && m_loadedSceneScale > 0.0 && m_loadedPolarActive) {
         double scale = 0.0;
         if (nxGetDisplayScale(m_context, &scale) == NX_OK) {
-            constexpr double boundsTolerance = 1e-7;
-            const bool unchanged = std::abs(current.west_longitude_degrees - m_loadedSceneView.west_longitude_degrees) < boundsTolerance &&
-                std::abs(current.east_longitude_degrees - m_loadedSceneView.east_longitude_degrees) < boundsTolerance &&
-                std::abs(current.south_latitude_degrees - m_loadedSceneView.south_latitude_degrees) < boundsTolerance &&
-                std::abs(current.north_latitude_degrees - m_loadedSceneView.north_latitude_degrees) < boundsTolerance &&
+            const bool unchanged = polarCam.projection_type == m_loadedPolarCamera.projection_type &&
+                std::abs(polarCam.projected_center_x - m_loadedPolarCamera.projected_center_x) < 1e-3 &&
+                std::abs(polarCam.projected_center_y - m_loadedPolarCamera.projected_center_y) < 1e-3 &&
                 std::abs(scale - m_loadedSceneScale) <= m_loadedSceneScale * 1e-5;
-            if (unchanged) return; // A failed coverage retry needs a new view or an explicit R request.
+            if (unchanged) return;
         }
     }
     // Keep the first pending reload deadline while the pointer is moving;
@@ -1130,6 +1395,7 @@ bool CS100ViewerView::ApplyDragPosition(CPoint point)
     m_lastPoint = point;
     m_lastDragMoveAt = GetTickCount64();
     if (ViewerTraceEnabled()) ++m_tracePanMoves;
+    (void)EvaluateAutoPlanarProjection();
     if (m_displayModeState != ViewerDisplayMode::S101_Only && m_strAdapter.IsInitialized()) {
         SyncCameraToS57(true);
     }
@@ -1572,16 +1838,35 @@ void CS100ViewerView::UpdateNavigation()
 {
     UiScope uiPhase{*this,L"navigation"};
     if (!m_context) return;
-    NxGeoBounds view{};
-    view.struct_size = sizeof(view);
     double scale = 0.0;
-    if (nxGetViewBounds(m_context, &view) != NX_OK || nxGetDisplayScale(m_context, &scale) != NX_OK) return;
-    double longitude=0.0,latitude=0.0;
-    CRect client; GetClientRect(&client);
-    if(nxScreenToGeo(m_context,client.Width()*.5,client.Height()*.5,&longitude,&latitude)!=NX_OK) return;
+    if (nxGetDisplayScale(m_context, &scale) != NX_OK) return;
+    NxPlanarCameraInfo cam{ sizeof(cam) };
+    const bool haveCam = (nxGetPlanarCamera(m_context, &cam) == NX_OK);
+    uint32_t globeFlag = 0;
+    const bool globeActive = (nxIsGlobeActive(m_context, &globeFlag) == NX_OK && globeFlag != 0);
+    double longitude = 0.0, latitude = 0.0;
+    if (haveCam && !globeActive) {
+        longitude = cam.center_longitude_degrees;
+        latitude = cam.center_latitude_degrees;
+    } else {
+        CRect client; GetClientRect(&client);
+        if (nxScreenToGeo(m_context, client.Width() * 0.5, client.Height() * 0.5, &longitude, &latitude) != NX_OK) return;
+    }
+    double rotation = 0.0;
+    (void)nxGetRotationDegrees(m_context, &rotation);
+    const wchar_t* projLabel = globeActive ? L"GLOBE"
+        : (haveCam && cam.projection_type == NX_PROJECTION_POLAR_NORTH) ? L"UPS-N"
+        : (haveCam && cam.projection_type == NX_PROJECTION_POLAR_SOUTH) ? L"UPS-S"
+        : L"MERC";
+    const wchar_t* policyLabel = (m_projectionPolicy == ViewerProjectionPolicy::Auto) ? L"AUTO" : L"MAN";
     if (auto* mainFrame = DYNAMIC_DOWNCAST(CMainFrame, GetParentFrame())) {
         CString text;
-        text.Format(L"LAT %.5f   LON %.5f   |   1 : %.0f", latitude, longitude, scale);
+        text.Format(L"[%s:%s ROT %.0f]  LAT %.5f   LON %.5f   |   1 : %.0f",
+            policyLabel, projLabel, rotation, latitude, longitude, scale);
+        if (globeActive) text += L"  |  World overview";
+        else if (m_scenePreparation || m_sceneReloadTimer) text += L"  |  ENC loading";
+        else if (m_status.Find(L"No S-101 ENC coverage") >= 0) text += L"  |  No ENC coverage";
+        else if (!m_sceneLoaded) text += L"  |  World background";
         mainFrame->SetNavigationText(text);
         mainFrame->SetDisplayScale(scale);
     }
@@ -1938,6 +2223,7 @@ void CS100ViewerView::OnDraw(CDC* pDC)
     InitializeViewerView(viewWidth, viewHeight);
     uint32_t globeActiveFlag = 0;
     const bool globeActive = nxIsGlobeActive(m_context, &globeActiveFlag) == NX_OK && globeActiveFlag != 0;
+    const bool polarActive = IsPolarProjectionActive();
     if (HasActiveFrame() && globeActive != m_frameGlobeActive) {
         // A globe image and a planar World image cannot share a translated
         // preview, even when their geographic bounds happen to have equal spans.
@@ -1948,7 +2234,7 @@ void CS100ViewerView::OnDraw(CDC* pDC)
         m_frameOffset = CPoint(0, 0);
         m_frameDirty = true;
     }
-    if (globeActive) {
+    if (globeActive || polarActive) {
         if (m_lastFrameWasGpu) {
             m_lastFrameWasGpu = false;
             if (m_mapGpuHwnd) ::ShowWindow(m_mapGpuHwnd, SW_HIDE);
@@ -1965,19 +2251,64 @@ void CS100ViewerView::OnDraw(CDC* pDC)
             CPoint(cursor) != m_lastPoint) moving = true;
     }
     // Resolve resized CPU camera dimensions before mapping the old canvas.
-    if(!globeActive && AsyncFrameEnabled() && HasActiveFrame() &&
+    if(!globeActive && !polarActive && AsyncFrameEnabled() && HasActiveFrame() &&
         (m_viewWidth!=viewWidth || m_viewHeight!=viewHeight))QueueAsyncFrame(viewWidth,viewHeight);
     bool previewActive = false;
     auto presentFrame = [&](bool allowDirty = false, bool allowClipped = false, bool freshlyRendered = false) -> bool {
         UiScope uiPhase{*this,L"present"};
         const auto presentStarted = std::chrono::steady_clock::now();
-        // A rotating globe cannot be translated like a planar cached image.
+        // A rotating globe cannot be translated like a Mercator cached image.
         if (globeActive) {
-            // The orthographic globe already occupies the viewport. Its bounds
-            // are not valid inputs to the planar Mercator preview calculation.
             if (!freshlyRendered || !m_frameGlobeActive || !m_canvasDC) return false;
-            return BitBlt(pDC->GetSafeHdc(), 0, 0, viewWidth, viewHeight,
+            const bool ok = BitBlt(pDC->GetSafeHdc(), 0, 0, viewWidth, viewHeight,
                 m_canvasDC, 0, 0, SRCCOPY) != FALSE;
+            if (ok) DrawGlobeOverviewHud(pDC, rect);
+            return ok;
+        }
+        auto ensurePresentSurface = [&]() -> bool {
+            if (!m_presentDC) m_presentDC = CreateCompatibleDC(pDC->GetSafeHdc());
+            if (!m_presentDC) return false;
+            if (m_presentWidth != viewWidth || m_presentHeight != viewHeight) {
+                if (m_presentBitmap) {
+                    SelectObject(m_presentDC, m_presentOldBitmap);
+                    DeleteObject(m_presentBitmap);
+                    m_presentBitmap = nullptr;
+                    m_presentBits = nullptr;
+                }
+                BITMAPINFO bitmap{};
+                bitmap.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+                bitmap.bmiHeader.biWidth = static_cast<LONG>(viewWidth);
+                bitmap.bmiHeader.biHeight = -static_cast<LONG>(viewHeight);
+                bitmap.bmiHeader.biPlanes = 1;
+                bitmap.bmiHeader.biBitCount = 32;
+                bitmap.bmiHeader.biCompression = BI_RGB;
+                void* bits = nullptr;
+                m_presentBitmap = CreateDIBSection(m_presentDC, &bitmap, DIB_RGB_COLORS, &bits, nullptr, 0);
+                if (!m_presentBitmap || !bits) return false;
+                m_presentOldBitmap = SelectObject(m_presentDC, m_presentBitmap);
+                m_presentBits = static_cast<unsigned char*>(bits);
+                m_presentWidth = viewWidth;
+                m_presentHeight = viewHeight;
+            }
+            return true;
+        };
+        if (polarActive) {
+            const bool canReusePolar = !m_frameDirty && !moving && !m_scenePreparation && !m_asyncRequestValid &&
+                m_viewWidth == viewWidth && m_viewHeight == viewHeight;
+            if ((!freshlyRendered && !canReusePolar) || m_renderedWidth != viewWidth || m_renderedHeight != viewHeight ||
+                FramePixels().size() != static_cast<size_t>(viewWidth) * viewHeight * 4) return false;
+            if (!ensurePresentSurface()) return false;
+            std::memcpy(m_presentBits, FramePixels().data(), static_cast<size_t>(viewWidth) * viewHeight * 4);
+            QueueS102(viewWidth, viewHeight, m_renderedWidth, m_renderedHeight);
+            BlendS102(viewWidth, viewHeight);
+            const int bltWidth = (m_displayModeState == ViewerDisplayMode::DualFuel) ? (static_cast<int>(viewWidth) / 2) : static_cast<int>(viewWidth);
+            const bool bltOk = BitBlt(pDC->GetSafeHdc(), 0, 0, bltWidth, viewHeight,
+                m_presentDC, 0, 0, SRCCOPY) != FALSE;
+            DrawS111(pDC, rect);
+            DrawRoutePanel(pDC, rect);
+            DrawS102Panel(pDC, rect);
+            DrawDepthPanel(pDC, rect);
+            return bltOk;
         }
         if (!freshlyRendered && m_frameGlobeActive) return false;
         // A progressive Cell commit dirties the frame, but rendering it while
@@ -2013,12 +2344,8 @@ void CS100ViewerView::OnDraw(CDC* pDC)
         };
         // Offset is in source-frame pixels; zoom is applied exactly once below.
         // Use the captured frame camera, never the current camera at adoption.
-        double frameLon = (m_frameBounds.west_longitude_degrees + m_frameBounds.east_longitude_degrees) * .5;
-        double frameNorth = (northing(m_frameBounds.south_latitude_degrees) + northing(m_frameBounds.north_latitude_degrees)) * .5;
-        if (m_asyncFront) {
-            frameLon = m_asyncFront->request.snapshot->info.center_longitude_degrees;
-            frameNorth = northing(m_asyncFront->request.snapshot->info.center_latitude_degrees);
-        }
+        const double frameLon = m_frameCenterLon;
+        const double frameNorth = northing(m_frameCenterLat);
         double currentLon = 0.0, currentLat = 0.0;
         if (nxScreenToGeo(m_context, viewWidth * .5, viewHeight * .5, &currentLon, &currentLat) != NX_OK) return false;
         const double dx = std::remainder(frameLon-currentLon, 360.0)*radians/rpp;
@@ -2084,30 +2411,7 @@ void CS100ViewerView::OnDraw(CDC* pDC)
         // Keep a top-down DIB selected into a memory DC. Re-uploading a whole
         // temporary vector through SetDIBitsToDevice on every mouse message
         // dominated the drag presentation time.
-        if (!m_presentDC) m_presentDC = CreateCompatibleDC(pDC->GetSafeHdc());
-        if (!m_presentDC) return false;
-        if (m_presentWidth != viewWidth || m_presentHeight != viewHeight) {
-            if (m_presentBitmap) {
-                SelectObject(m_presentDC, m_presentOldBitmap);
-                DeleteObject(m_presentBitmap);
-                m_presentBitmap = nullptr;
-                m_presentBits = nullptr;
-            }
-            BITMAPINFO bitmap{};
-            bitmap.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-            bitmap.bmiHeader.biWidth = static_cast<LONG>(viewWidth);
-            bitmap.bmiHeader.biHeight = -static_cast<LONG>(viewHeight);
-            bitmap.bmiHeader.biPlanes = 1;
-            bitmap.bmiHeader.biBitCount = 32;
-            bitmap.bmiHeader.biCompression = BI_RGB;
-            void* bits = nullptr;
-            m_presentBitmap = CreateDIBSection(m_presentDC, &bitmap, DIB_RGB_COLORS, &bits, nullptr, 0);
-            if (!m_presentBitmap || !bits) return false;
-            m_presentOldBitmap = SelectObject(m_presentDC, m_presentBitmap);
-            m_presentBits = static_cast<unsigned char*>(bits);
-            m_presentWidth = viewWidth;
-            m_presentHeight = viewHeight;
-        }
+        if (!ensurePresentSurface()) return false;
         const size_t rowBytes = static_cast<size_t>(viewWidth) * 4;
         auto* pixels = reinterpret_cast<uint32_t*>(m_presentBits);
         constexpr uint32_t background = 0xff1e2a37u;
@@ -2199,7 +2503,7 @@ void CS100ViewerView::OnDraw(CDC* pDC)
     };
     const bool presented = presentFrame(false, true);
 
-    if(!globeActive && AsyncFrameEnabled()) {
+    if(!globeActive && !polarActive && !m_firstFrameAfterSwitchPending && AsyncFrameEnabled()) {
         const bool gpuCameraMoved = m_lastFrameWasGpu && (m_frameOffset.x != 0 || m_frameOffset.y != 0);
         const bool need=m_frameDirty || !presented || m_exposedFrameRenderDue || m_expandFrameDue || previewActive || gpuCameraMoved;
         if(need && QueueAsyncFrame(viewWidth,viewHeight)) {
@@ -2271,7 +2575,7 @@ void CS100ViewerView::OnDraw(CDC* pDC)
 
     // Show the visible viewport before spending time on surrounding pixels.
     // The idle timer expands the frame for smooth subsequent panning.
-    const bool overscan = !globeActive && !m_forceNominalRender;
+    const bool overscan = !globeActive && !polarActive && !m_forceNominalRender;
     const bool expand = overscan && (m_exposedFrameRenderDue || (m_expandFrameDue && !moving));
     const bool dirtyBefore=m_frameDirty, expandDueBefore=m_expandFrameDue;
     const bool forceNominalBefore=m_forceNominalRender;
@@ -2326,17 +2630,30 @@ void CS100ViewerView::OnDraw(CDC* pDC)
     m_renderedHeight = height;
     m_viewWidth = viewWidth;
     m_viewHeight = viewHeight;
+    NxPlanarCameraInfo renderedCamera{sizeof(renderedCamera)};
+    if (nxGetPlanarCamera(m_context, &renderedCamera) == NX_OK) {
+        m_frameCenterLon = renderedCamera.center_longitude_degrees;
+        m_frameCenterLat = renderedCamera.center_latitude_degrees;
+    }
     m_frameBounds = NxGeoBounds{ sizeof(NxGeoBounds) };
     nxGetRotationDegrees(m_context, &m_frameRotation);
-    if (nxGetViewBounds(m_context, &m_frameBounds) != NX_OK) {
+    if (!polarActive && nxGetViewBounds(m_context, &m_frameBounds) != NX_OK) {
         m_frameDirty = true;
         pDC->FillSolidRect(rect, RGB(30, 42, 55));
         return;
     }
     m_frameOffset = CPoint(0, 0);
     m_frameDirty = false;
+    const bool firstFrameAfterSwitch = m_firstFrameAfterSwitchPending;
+    if (firstFrameAfterSwitch) {
+        m_firstFrameAfterSwitchPending = false;
+        m_lastSwitchToFirstFrameMs = static_cast<double>(GetTickCount64() - m_lastProjectionSwitchAt);
+    }
     m_forceNominalRender = false;
     m_expandFrameDue = false;
+    if (firstFrameAfterSwitch && !globeActive && !polarActive && GpuPresentationRequested()) {
+        (void)QueueAsyncFrame(viewWidth, viewHeight);
+    }
     if (!presentFrame(false, false, true)) {
         Invalidate(FALSE);
         return;
@@ -2483,6 +2800,7 @@ void CS100ViewerView::OnSize(UINT type, int cx, int cy)
     // idle overscan render even though neither map nor canvas has changed.
     if (cx > 0 && cy > 0 && static_cast<uint32_t>(cx) == m_viewWidth &&
         static_cast<uint32_t>(cy) == m_viewHeight) return;
+    (void)EvaluateAutoPlanarProjection();
     RedrawMap();
 }
 
@@ -2492,9 +2810,6 @@ void CS100ViewerView::StopZoomAnimation()
         KillTimer(kZoomAnimTimer);
         m_zoomAnimating = false;
         if (m_displayModeState != ViewerDisplayMode::S101_Only) SyncCameraToS57();
-        m_zoomAccumRemainderX = 0.0;
-        m_zoomAccumRemainderY = 0.0;
-        m_zoomLastTickScale = 0.0;
     }
 }
 
@@ -2513,7 +2828,7 @@ void CS100ViewerView::StartZoomAnimation(short delta, CPoint clientPoint)
     const double viewH = (m_viewHeight > 0) ? static_cast<double>(m_viewHeight) : static_cast<double>(client.Height());
 
     double minimumScale = 100.0;
-    double maximumScale = 100000000.0;
+    double maximumScale = 250000000.0;
     if (m_displayModeState != ViewerDisplayMode::S101_Only) {
         double centerLon = 0.0, centerLat = 0.0;
         if (nxScreenToGeo(m_context, viewW * 0.5, viewH * 0.5, &centerLon, &centerLat) != NX_OK) return;
@@ -2525,12 +2840,10 @@ void CS100ViewerView::StartZoomAnimation(short delta, CPoint clientPoint)
     const int clampedX = (std::clamp)(static_cast<int>(clientPoint.x), 1, (std::max)(1, static_cast<int>(viewW) - 2));
     const int clampedY = (std::clamp)(static_cast<int>(clientPoint.y), 1, (std::max)(1, static_cast<int>(viewH) - 2));
     m_zoomAnchorClient = CPoint(clampedX, clampedY);
-    m_zoomHasAnchor = true;
-    double lon = 0.0, lat = 0.0;
-    if (nxScreenToGeo(m_context, m_zoomAnchorClient.x, m_zoomAnchorClient.y, &lon, &lat) == NX_OK) {
-        m_zoomAnchorLon = lon;
-        m_zoomAnchorLat = lat;
-    }
+    uint32_t globe = 0;
+    m_zoomHasAnchor = nxIsGlobeActive(m_context, &globe) == NX_OK && !globe &&
+        nxCameraScreenToGeo(m_context, m_zoomAnchorClient.x, m_zoomAnchorClient.y,
+            &m_zoomAnchorLon, &m_zoomAnchorLat) == NX_OK;
 
     if (m_zoomAnimating) {
         const bool wasZoomingIn = (m_zoomTargetScale < curScale - 1e-3);
@@ -2548,18 +2861,24 @@ void CS100ViewerView::StartZoomAnimation(short delta, CPoint clientPoint)
             m_zoomTargetScale = (std::clamp)(m_zoomTargetScale / factor, minimumScale, maximumScale);
         }
         m_zoomAnimStartTick = GetTickCount64();
-        m_zoomLastTickScale = curScale;
-        m_zoomAccumRemainderX = 0.0;
-        m_zoomAccumRemainderY = 0.0;
     } else {
         m_zoomStartScale = curScale;
         m_zoomTargetScale = (std::clamp)(curScale / factor, minimumScale, maximumScale);
         m_zoomAnimStartTick = GetTickCount64();
-        m_zoomLastTickScale = curScale;
-        m_zoomAccumRemainderX = 0.0;
-        m_zoomAccumRemainderY = 0.0;
         m_zoomAnimating = true;
         SetTimer(kZoomAnimTimer, kZoomAnimIntervalMilliseconds, nullptr);
+    }
+    uint32_t viewPolicy = NX_VIEW_MODE_EXPLICIT_PLANAR;
+    (void)nxGetViewModePolicy(m_context, &viewPolicy);
+    NxPlanarCameraInfo camera{sizeof(camera)};
+    if (viewPolicy == NX_VIEW_MODE_AUTO_GLOBE && m_zoomHasAnchor && nxGetPlanarCamera(m_context, &camera) == NX_OK) {
+        constexpr double radians = 3.14159265358979323846 / 180.0;
+        // Keep the center from the first animation tick of a gesture that will
+        // cross into Globe. Limiting the rule to the crossing tick lets the
+        // earlier cursor-anchored ticks pan by hundreds of kilometres.
+        if (nexora::globe::ApparentRadiusFraction(camera.center_latitude_degrees * radians,
+            m_zoomTargetScale, camera.viewport_width, camera.viewport_height) <= nexora::globe::kEnterRadiusFraction)
+            m_zoomHasAnchor = false;
     }
     if (ViewerTraceEnabled()) {
         CString line;
@@ -2585,36 +2904,42 @@ void CS100ViewerView::OnZoomAnimTimer()
     const double logTarget = std::log((std::max)(1.0, m_zoomTargetScale));
     const double currentScale = std::exp(logStart + t * (logTarget - logStart));
 
-    nxSetDisplayScale(m_context, currentScale);
-
-    CRect client;
-    GetClientRect(&client);
-    const double viewW = (m_viewWidth > 0) ? static_cast<double>(m_viewWidth) : static_cast<double>(client.Width());
-    const double viewH = (m_viewHeight > 0) ? static_cast<double>(m_viewHeight) : static_cast<double>(client.Height());
-
-    if (m_zoomHasAnchor && viewW > 0.0 && viewH > 0.0 && currentScale > 0.0 && m_zoomLastTickScale > 0.0) {
-        const double centerDiffX = static_cast<double>(m_zoomAnchorClient.x) - viewW * 0.5;
-        const double centerDiffY = static_cast<double>(m_zoomAnchorClient.y) - viewH * 0.5;
-        const double ratio = m_zoomLastTickScale / currentScale;
-        const double stepPanX_float = centerDiffX * (1.0 - ratio);
-        const double stepPanY_float = centerDiffY * (1.0 - ratio);
-        m_zoomAccumRemainderX += stepPanX_float;
-        m_zoomAccumRemainderY += stepPanY_float;
-        const int stepPanX = static_cast<int>(std::lround(m_zoomAccumRemainderX));
-        const int stepPanY = static_cast<int>(std::lround(m_zoomAccumRemainderY));
-        if (stepPanX != 0 || stepPanY != 0) {
-            nxPanChart(m_context, stepPanX, stepPanY);
-            m_zoomAccumRemainderX -= static_cast<double>(stepPanX);
-            m_zoomAccumRemainderY -= static_cast<double>(stepPanY);
-        }
-        m_zoomLastTickScale = currentScale;
+    uint32_t globeBefore = 0, globeAfter = 0;
+    NxPlanarCameraInfo cameraBefore{sizeof(cameraBefore)}, cameraAfter{sizeof(cameraAfter)};
+    nxIsGlobeActive(m_context, &globeBefore);
+    nxGetPlanarCamera(m_context, &cameraBefore);
+    if (nxSetDisplayScale(m_context, currentScale) != NX_OK) {
+        StopZoomAnimation();
+        return;
+    }
+    nxIsGlobeActive(m_context, &globeAfter);
+    nxGetPlanarCamera(m_context, &cameraAfter);
+    const bool displayChanged = globeBefore != globeAfter;
+    if (displayChanged || cameraBefore.projection_type != cameraAfter.projection_type) {
+        ResetProjectionPresentation();
     }
 
-    if (m_displayModeState != ViewerDisplayMode::S101_Only) SyncCameraToS57();
-    uint32_t globeActiveFlag = 0;
-    const bool globeActive = nxIsGlobeActive(m_context, &globeActiveFlag) == NX_OK && globeActiveFlag != 0;
+    const auto restorePlanarAnchor = [&] {
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            double x = 0.0, y = 0.0;
+            if (nxCameraGeoToScreen(m_context, m_zoomAnchorLon, m_zoomAnchorLat, &x, &y) != NX_OK) return;
+            const double dx = m_zoomAnchorClient.x - x, dy = m_zoomAnchorClient.y - y;
+            if (!std::isfinite(dx) || !std::isfinite(dy) ||
+                std::abs(dx) > 2.0 * cameraAfter.viewport_width ||
+                std::abs(dy) > 2.0 * cameraAfter.viewport_height) return;
+            const int px = static_cast<int>(std::lround(dx)), py = static_cast<int>(std::lround(dy));
+            if ((px == 0 && py == 0) || nxPanChart(m_context, px, py) != NX_OK) return;
+        }
+    };
 
-    if (t >= 1.0 || globeActive) {
+    // Globe zoom uses the view center in both directions. A distant limb
+    // point cannot be kept at the same pixel when changing map projections.
+    if (displayChanged || globeAfter) m_zoomHasAnchor = false;
+    if (m_zoomHasAnchor) restorePlanarAnchor();
+    if (EvaluateAutoPlanarProjection(true) && m_zoomHasAnchor) restorePlanarAnchor();
+
+    if (m_displayModeState != ViewerDisplayMode::S101_Only) SyncCameraToS57();
+    if (t >= 1.0) {
         StopZoomAnimation();
         ScheduleSceneReload();
         UpdateNavigation();
@@ -2622,48 +2947,25 @@ void CS100ViewerView::OnZoomAnimTimer()
     } else {
         UpdateNavigation();
         Invalidate(FALSE);
-        UpdateWindow();
+        if (!globeAfter) UpdateWindow();
     }
 }
 
-BOOL CS100ViewerView::OnMouseWheel(UINT flags, short delta, CPoint point)
+BOOL CS100ViewerView::OnMouseWheel(UINT, short delta, CPoint point)
 {
     if (!m_context || delta == 0) return TRUE;
-
-    CRect clientRect;
-    GetClientRect(&clientRect);
-    CRect screenRect = clientRect;
-    ClientToScreen(&screenRect);
-    CPoint clientPoint = point;
-    if (screenRect.PtInRect(point)) {
-        ScreenToClient(&clientPoint);
-    } else if (!clientRect.PtInRect(clientPoint)) {
-        clientPoint = clientRect.CenterPoint();
-    }
-
-    uint32_t globeActiveFlag = 0;
-    const bool globeActive = nxIsGlobeActive(m_context, &globeActiveFlag) == NX_OK && globeActiveFlag != 0;
-    if (globeActive) {
-        StopZoomAnimation();
-        const double factor = std::pow(1.25, static_cast<double>(delta) / 120.0);
-        double curScale = 0.0;
-        if (nxGetDisplayScale(m_context, &curScale) == NX_OK && curScale > 0.0) {
-            nxSetDisplayScale(m_context, curScale / factor);
-        }
-        ScheduleSceneReload();
-        UpdateNavigation();
-        RedrawMap();
-        return TRUE;
-    }
-
-    StartZoomAnimation(delta, clientPoint);
+    ScreenToClient(&point);
+    CRect client;
+    GetClientRect(&client);
+    if (!client.PtInRect(point)) point = client.CenterPoint();
+    StartZoomAnimation(delta, point);
     return TRUE;
 }
 
 void CS100ViewerView::OnLButtonDown(UINT flags, CPoint point)
 {
     StopZoomAnimation();
-    if (m_routeEditing) {
+    if (m_routeEditing && !m_globeOverviewMode) {
         AddRoutePoint(point);
         SetFocus();
         return;
@@ -2678,6 +2980,8 @@ void CS100ViewerView::OnLButtonDown(UINT flags, CPoint point)
         line.Format(L"drag_begin gesture=%llu scene=%llu", m_traceGestureId, m_traceSceneId);
         TraceViewer(line);
     }
+    m_lbuttonDownPoint = point;
+    m_lbuttonMoved = false;
     m_lastPoint = point;
     m_lastDragMoveAt = GetTickCount64();
     if (m_sceneReloadTimer) {
@@ -2693,9 +2997,25 @@ void CS100ViewerView::OnLButtonUp(UINT flags, CPoint point)
         if (m_exposedFrameTimer) { KillTimer(m_exposedFrameTimer); m_exposedFrameTimer = 0; }
         m_exposedFrameRenderDue = false;
         const auto releasedAt = GetTickCount64();
-        if (m_context && point != m_lastPoint &&
+        const bool globeClick = m_globeOverviewMode && !m_lbuttonMoved &&
+            std::hypot(static_cast<double>(point.x - m_lbuttonDownPoint.x),
+                       static_cast<double>(point.y - m_lbuttonDownPoint.y)) <= 4.0;
+        if (globeClick && m_context) {
+            double lon = 0.0, lat = 0.0;
+            if (nxScreenToGeo(m_context, point.x, point.y, &lon, &lat) == NX_OK) {
+                m_globeHasSelection = true;
+                m_globeSelectedLon = lon;
+                m_globeSelectedLat = lat;
+                CString msg;
+                msg.Format(L"Globe target selected: LAT %.4f, LON %.4f (Enter: Open Chart Here)", lat, lon);
+                SetStatus(msg);
+            } else {
+                SetStatus(L"Globe Overview: 지구본 영역 안쪽을 클릭해 위치를 선택하세요.");
+            }
+        } else if (m_context && point != m_lastPoint &&
             nxPanChart(m_context, point.x - m_lastPoint.x, point.y - m_lastPoint.y) == NX_OK &&
             ViewerTraceEnabled()) ++m_tracePanMoves;
+        (void)EvaluateAutoPlanarProjection();
         m_dragging = false;
         ReleaseCapture();
         if (m_displayModeState != ViewerDisplayMode::S101_Only) SyncCameraToS57();
@@ -2742,6 +3062,10 @@ void CS100ViewerView::OnCancelMode()
 
 void CS100ViewerView::OnRButtonUp(UINT flags, CPoint point)
 {
+    if (m_globeOverviewMode) {
+        CView::OnRButtonUp(flags, point);
+        return;
+    }
     if (m_routeEditing) StartRouteValidation();
     else if (m_routeValidation || m_combinedRoutePending) SetStatus(L"Route check is still running. Press Esc to cancel it.");
     // Normal right-click does not query depth; D/F are separate shortcuts.
@@ -2757,6 +3081,13 @@ void CS100ViewerView::OnMouseMove(UINT flags, CPoint point)
     // GetCursorPos sample can make a queued mouse message pan backwards.
     // The message also carries the button state, so globe rotation does not
     // depend on a separate async-key query.
+    if (m_dragging && (flags & MK_LBUTTON)) {
+        if (!m_lbuttonMoved &&
+            std::hypot(static_cast<double>(point.x - m_lbuttonDownPoint.x),
+                       static_cast<double>(point.y - m_lbuttonDownPoint.y)) > 4.0) {
+            m_lbuttonMoved = true;
+        }
+    }
     if (m_dragging && (flags & MK_LBUTTON) && ApplyDragPosition(point)) {
         // WM_PAINT has lower priority than a stream of mouse messages.
         Invalidate(FALSE);
@@ -2774,6 +3105,7 @@ void CS100ViewerView::OnMouseMove(UINT flags, CPoint point)
 bool CS100ViewerView::HandleDepthKey(UINT character,UINT flags,CPoint point)
 {
     if(character!='D' && character!='F' && character!='G') return false;
+    if(m_globeOverviewMode) return true;
     if(flags&0x4000u) return true; // Key autorepeat: one query per press.
     CRect client; GetClientRect(&client);
     if(!m_context || !client.PtInRect(point)) return true;
@@ -2790,12 +3122,40 @@ bool CS100ViewerView::HandleDepthKey(UINT character,UINT flags,CPoint point)
 }
 void CS100ViewerView::OnKeyDown(UINT character,UINT repeatCount,UINT flags)
 {
+    if (character == 'P' && (GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000)) {
+        CycleManualPlanarProjection();
+        return;
+    }
+    if (character == 'A' && (GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000)) {
+        ToggleAutoPlanarProjection();
+        return;
+    }
+    if (character == 'G' && (GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000)) {
+        OnGlobeOverview();
+        return;
+    }
+    if (m_globeOverviewMode) {
+        if (character == VK_RETURN) {
+            OpenChartHere();
+            return;
+        }
+        if (character == VK_ESCAPE) {
+            CloseGlobeOverview();
+            return;
+        }
+    }
     if(HandleViewerShortcut(character,flags))return;
     CView::OnKeyDown(character,repeatCount,flags);
 }
 
 void CS100ViewerView::OnTimer(UINT_PTR eventId)
 {
+    if (eventId == 30) { RunPolarDragSmoke(); return; }
+    if (eventId == 31) { RunPolarAutoSmoke(); return; }
+    if (eventId == 32) { RunPolarS102Smoke(); return; }
+    if (eventId == 33) { RunPolarS104Smoke(); return; }
+    if (eventId == 34) { RunPolarS111Smoke(); return; }
+    if (eventId == 35) { RunGlobeViewModeSmoke(); return; }
     if (eventId == 21) { PollWaterLevelPreparation(); return; }
     if (eventId == 20) { RunLayerProfileSmoke(); return; }
     if (eventId == 19) { RunViewerChromeSmoke(); return; }
@@ -2888,8 +3248,13 @@ void CS100ViewerView::OnTimer(UINT_PTR eventId)
             SetTimer(kDragRefreshTimer, kDragRefreshDelayMilliseconds, nullptr);
             return;
         }
+        const bool polarActive = IsPolarProjectionActive();
         NxGeoBounds view{}; view.struct_size = sizeof(view);
-        if (m_context && nxGetViewBounds(m_context, &view) == NX_OK && IsChartLoadingView(view) &&
+        uint32_t globe = 0;
+        nxIsGlobeActive(m_context, &globe);
+        const bool viewReady = !globe && (polarActive ||
+            (nxGetViewBounds(m_context, &view) == NX_OK && IsChartLoadingView(view)));
+        if (m_context && viewReady &&
             (m_expandScenePending || !m_sceneLoaded || NeedsSceneReload())) {
             uint32_t relevant = 0;
             if (m_scenePreparation &&
@@ -3036,6 +3401,10 @@ void CS100ViewerView::OnUpdateMainSetting(CCmdUI* command)
 void CS100ViewerView::OnRouteCheck()
 {
     if (!m_context) return;
+    if (m_globeOverviewMode) {
+        SetStatus(L"Globe Overview에서는 항로 편집을 사용할 수 없습니다.");
+        return;
+    }
     CancelRouteValidation();
     if (m_routeEditing) {
         m_routeEditing = false;
@@ -3054,7 +3423,7 @@ void CS100ViewerView::OnRouteCheck()
 void CS100ViewerView::OnUpdateRouteCheck(CCmdUI* command)
 {
     command->SetCheck(m_routeEditing ? 1 : 0);
-    command->Enable(m_context != nullptr);
+    command->Enable(m_context != nullptr && !m_globeOverviewMode);
 }
 
 void CS100ViewerView::OnScaleSelection()
@@ -3097,6 +3466,13 @@ CS100ViewerDoc* CS100ViewerView::GetDocument() const
 #include "S102ViewerSmoke.inl"
 
 #include "AlaskaViewerSmoke.inl"
+#include "PolarDragSmoke.inl"
+#include "PolarAutoSmoke.inl"
+#include "PolarS102Smoke.inl"
+#include "PolarS104Smoke.inl"
+#include "PolarS111Smoke.inl"
+#include "GlobeOverviewIntegration.inl"
+#include "GlobeViewModeSmoke.inl"
 
 #include "S111ViewerIntegration.inl"
 #include "S111ViewerSmoke.inl"
@@ -3432,8 +3808,12 @@ void CS100ViewerView::OnDualFuel()
 {
     if (m_displayModeState == ViewerDisplayMode::S101_Only && m_context) {
         uint32_t globe = 0;
-        if (nxIsGlobeActive(m_context, &globe) == NX_OK && globe) {
-            SetStatus(L"지구본 보기에서는 Dual Fuel을 사용할 수 없습니다. 평면 해도까지 확대해 주세요.");
+        if (m_globeOverviewMode || (nxIsGlobeActive(m_context, &globe) == NX_OK && globe)) {
+            SetStatus(L"Globe Overview에서는 Dual Fuel을 사용할 수 없습니다. 먼저 Close Globe 또는 Open Chart Here로 평면 해도로 돌아가 주세요.");
+            return;
+        }
+        if (IsPolarProjectionActive()) {
+            SetStatus(L"극지(Polar UPS) 투영에서는 Dual Fuel을 사용할 수 없습니다. Mercator로 전환해 주세요.");
             return;
         }
     }
@@ -3525,6 +3905,7 @@ void CS100ViewerView::OnDisplayRotate()
         }
 
         m_currentRotationDegrees = newRot;
+        (void)EvaluateAutoPlanarProjection();
         ScheduleSceneReload();
         RedrawMap();
     }

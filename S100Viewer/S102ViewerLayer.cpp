@@ -41,6 +41,7 @@ void S102ViewerLayer::Run() {
     decltype(&nxS102SetLayerProjectionDataPath) projectionData=nullptr;
     decltype(&nxS102SetLayerDepthPortrayal) configure=nullptr;
     decltype(&nxS102RenderLayer) render=nullptr;
+    decltype(&nxS102RenderLayerPlanar) renderPlanar=nullptr;
     decltype(&nxS102RenderAdjustedLayer) renderAdjusted=nullptr;
     HMODULE waterModule=nullptr;NxS104Layer waterLayer=nullptr;
     decltype(&nxS104OpenCatalogue) waterOpen=nullptr;
@@ -75,12 +76,13 @@ void S102ViewerLayer::Run() {
                     projectionData=reinterpret_cast<decltype(projectionData)>(GetProcAddress(module,"nxS102SetLayerProjectionDataPath"));
                     configure=reinterpret_cast<decltype(configure)>(GetProcAddress(module,"nxS102SetLayerDepthPortrayal"));
                     render=reinterpret_cast<decltype(render)>(GetProcAddress(module,"nxS102RenderLayer"));
+                    renderPlanar=reinterpret_cast<decltype(renderPlanar)>(GetProcAddress(module,"nxS102RenderLayerPlanar"));
                     renderAdjusted=reinterpret_cast<decltype(renderAdjusted)>(GetProcAddress(module,"nxS102RenderAdjustedLayer"));
                     query=reinterpret_cast<decltype(query)>(GetProcAddress(module,"nxS102QueryDepth"));
                     closeLayer=reinterpret_cast<decltype(closeLayer)>(GetProcAddress(module,"nxS102CloseLayer"));
                 }
                 initialization=NX_ERROR_IO;
-                if(openLayer&&projectionData&&configure&&render&&query&&closeLayer) {
+                if(openLayer&&projectionData&&configure&&render&&renderPlanar&&query&&closeLayer) {
                     const auto catalogue=catalogue_.u8string();
                     NxS102LayerOptions options{sizeof(options),64,512,0};
                     initialization=ViewerOpenS102(module,sources_,catalogue.c_str(),&options,&layer);
@@ -102,8 +104,16 @@ void S102ViewerLayer::Run() {
                 }
                 if(result->status==NX_OK) {
                     result->pixels.resize(std::size_t(request.view.stride)*request.view.height);
-                    if(!request.adjustMap)result->status=render(layer,&request.view,result->pixels.data(),result->pixels.size(),&result->report);
-                    else {
+                    if(!request.adjustMap) {
+                        if(request.view.projection_type!=0)
+                            result->status=renderPlanar(layer,&request.view,result->pixels.data(),result->pixels.size(),&result->report);
+                        else {
+                            NxS102RenderView mercView{sizeof(mercView),request.view.width,request.view.height,request.view.stride,
+                                request.view.center_longitude_degrees,request.view.center_latitude_degrees,
+                                request.view.mercator_radians_per_pixel,request.view.clockwise_rotation_degrees};
+                            result->status=render(layer,&mercView,result->pixels.data(),result->pixels.size(),&result->report);
+                        }
+                    } else {
                         if(!waterModule) {
                             waterModule=LoadLibraryExW((directory_/L"NEXORA.S104.dll").c_str(),nullptr,
                                 LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
@@ -127,20 +137,38 @@ void S102ViewerLayer::Run() {
                             const auto prepare=reinterpret_cast<decltype(&nxS102PrepareWaterLevelSurface)>(GetProcAddress(module,"nxS102PrepareWaterLevelSurface"));
                             const auto getSurface=reinterpret_cast<decltype(&nxS102GetWaterLevelSurfaceInfo)>(GetProcAddress(module,"nxS102GetWaterLevelSurfaceInfo"));
                             const auto renderSurface=reinterpret_cast<decltype(&nxS102RenderWaterLevelSurface)>(GetProcAddress(module,"nxS102RenderWaterLevelSurface"));
-                            if(!getCount||!getInfo||!readField||!prepare||!getSurface||!renderSurface)result->status=NX_ERROR_UNSUPPORTED;
+                            const auto renderSurfacePlanar=reinterpret_cast<decltype(&nxS102RenderWaterLevelSurfacePlanar)>(GetProcAddress(module,"nxS102RenderWaterLevelSurfacePlanar"));
+                            if(!getCount||!getInfo||!readField||!prepare||!getSurface||!renderSurface||!renderSurfacePlanar)result->status=NX_ERROR_UNSUPPORTED;
                             else {
                                 constexpr double rad=.01745329251994329577;
-                                const auto& v=request.view;const double half=std::hypot(double(v.width),double(v.height))*v.mercator_radians_per_pixel*.5;
-                                const double latitude=v.center_latitude_degrees*rad;
-                                const double centerNorth=std::asinh(std::tan(latitude))-.08181919084262149*std::atanh(.08181919084262149*std::sin(latitude));
-                                const auto inverse=[](double y){double phi=std::atan(std::sinh(y));for(unsigned i=0;i<12;++i)phi=2*std::atan(std::exp(y+.08181919084262149*std::atanh(.08181919084262149*std::sin(phi))))-1.5707963267948966;return phi;};
-                                NxGeoBounds bounds{sizeof(bounds),0,v.center_longitude_degrees-half/rad,inverse(centerNorth-half)/rad,v.center_longitude_degrees+half/rad,inverse(centerNorth+half)/rad};
+                                const auto& pv=request.view;
+                                const NxS102RenderView v{sizeof(v),pv.width,pv.height,pv.stride,pv.center_longitude_degrees,pv.center_latitude_degrees,pv.mercator_radians_per_pixel,pv.clockwise_rotation_degrees};
+                                NxGeoBounds bounds{sizeof(bounds)};
+                                double displayScale=0.0;
+                                if(pv.projection_type!=0) {
+                                    const double halfMeters=std::hypot(double(pv.width),double(pv.height))*pv.projected_meters_per_pixel*.5;
+                                    const double dLat=halfMeters/111132.0+0.5;
+                                    const double dLon=(std::abs(pv.center_latitude_degrees)+dLat>=89.5)?180.0:(std::min)(180.0,dLat/(std::max)(0.05,std::cos(pv.center_latitude_degrees*rad)));
+                                    bounds.west_longitude_degrees=(dLon>=180.0)?-180.0:(std::max)(-180.0,pv.center_longitude_degrees-dLon);
+                                    bounds.east_longitude_degrees=(dLon>=180.0)?180.0:(std::min)(180.0,pv.center_longitude_degrees+dLon);
+                                    bounds.south_latitude_degrees=(std::max)(-90.0,pv.center_latitude_degrees-dLat);
+                                    bounds.north_latitude_degrees=(std::min)(90.0,pv.center_latitude_degrees+dLat);
+                                    displayScale=(request.displayScaleDenominator>0.0)?request.displayScaleDenominator:(pv.projected_meters_per_pixel*96.0/.0254);
+                                } else {
+                                    const double half=std::hypot(double(v.width),double(v.height))*v.mercator_radians_per_pixel*.5;
+                                    const double latitude=v.center_latitude_degrees*rad;
+                                    const double centerNorth=std::asinh(std::tan(latitude))-.08181919084262149*std::atanh(.08181919084262149*std::sin(latitude));
+                                    const auto inverse=[](double y){double phi=std::atan(std::sinh(y));for(unsigned i=0;i<12;++i)phi=2*std::atan(std::exp(y+.08181919084262149*std::atanh(.08181919084262149*std::sin(phi))))-1.5707963267948966;return phi;};
+                                    bounds={sizeof(bounds),0,v.center_longitude_degrees-half/rad,inverse(centerNorth-half)/rad,v.center_longitude_degrees+half/rad,inverse(centerNorth+half)/rad};
+                                    displayScale=v.mercator_radians_per_pixel*6378137*std::cos(latitude)*96/.0254;
+                                }
+                                const bool sameScale=(pv.projection_type!=0)?(cachedRequest.view.projected_meters_per_pixel==pv.projected_meters_per_pixel):(cachedRequest.view.mercator_radians_per_pixel==v.mercator_radians_per_pixel);
                                 const bool reuse=cachedSurface && cachedRequest.forecastGeneration==request.forecastGeneration &&
                                     cachedRequest.waterTime==request.waterTime && cachedRequest.waterEndTime==request.waterEndTime &&
                                     cachedRequest.waterDataset==request.waterDataset && cachedRequest.strict==request.strict &&
+                                    cachedRequest.view.projection_type==pv.projection_type && sameScale &&
                                     bounds.west_longitude_degrees>=cachedBounds.west_longitude_degrees && bounds.east_longitude_degrees<=cachedBounds.east_longitude_degrees &&
-                                    bounds.south_latitude_degrees>=cachedBounds.south_latitude_degrees && bounds.north_latitude_degrees<=cachedBounds.north_latitude_degrees &&
-                                    cachedRequest.view.mercator_radians_per_pixel==v.mercator_radians_per_pixel;
+                                    bounds.south_latitude_degrees>=cachedBounds.south_latitude_degrees && bounds.north_latitude_degrees<=cachedBounds.north_latitude_degrees;
                                 auto surface=reuse?cachedSurface:std::make_shared<S102ViewerSurface>();
                                 if(!reuse) {
                                 uint32_t count=0;result->status=getCount(waterLayer,&count);
@@ -162,15 +190,18 @@ void S102ViewerLayer::Run() {
                                 if(!surface->module||!surface->close||!surface->query)result->status=NX_ERROR_IO;
                                 struct Cancel {S102ViewerLayer* owner;uint64_t serial;};Cancel stop{this,request.serial};
                                 NxS102WaterLevelSurfaceOptions options{sizeof(options),request.strict?3u:0u,1024,0,
-                                    [](void* user)->uint32_t {auto& state=*static_cast<Cancel*>(user);std::lock_guard<std::mutex> lock(state.owner->mutex_);return state.owner->stopping_||state.owner->requested_.serial!=state.serial;},&stop,nullptr,v.mercator_radians_per_pixel*6378137*std::cos(latitude)*96/.0254};
+                                    [](void* user)->uint32_t {auto& state=*static_cast<Cancel*>(user);std::lock_guard<std::mutex> lock(state.owner->mutex_);return state.owner->stopping_||state.owner->requested_.serial!=state.serial;},&stop,nullptr,displayScale};
                                 if(result->status==NX_OK)result->status=prepare(layer,&bounds,fields.data(),uint32_t(fields.size()),&options,&surface->handle);
                                 if(result->status==NX_OK)result->status=getSurface(surface->handle,&surface->info);
                                 if(result->status==NX_OK){cachedSurface=surface;cachedRequest=request;cachedBounds=bounds;}
                                 }
                                 if(result->status==NX_OK) {
                                     result->lines.resize(size_t(v.width)*v.height*4);result->quality.resize(size_t(v.width)*v.height);
-                                    result->status=renderSurface(surface->handle,&request.view,portrayal_.u8string().c_str(),&request.settings,
-                                        result->pixels.data(),result->pixels.size(),result->lines.data(),result->lines.size(),result->quality.data(),result->quality.size()*2);
+                                    result->status=(pv.projection_type!=0)
+                                        ?renderSurfacePlanar(surface->handle,&pv,portrayal_.u8string().c_str(),&request.settings,
+                                            result->pixels.data(),result->pixels.size(),result->lines.data(),result->lines.size(),result->quality.data(),result->quality.size()*2)
+                                        :renderSurface(surface->handle,&v,portrayal_.u8string().c_str(),&request.settings,
+                                            result->pixels.data(),result->pixels.size(),result->lines.data(),result->lines.size(),result->quality.data(),result->quality.size()*2);
                                 }
                                 if(result->status==NX_OK) {
                                     const auto& info=surface->info;result->surface=surface;

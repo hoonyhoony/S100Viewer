@@ -11,7 +11,7 @@
 constexpr UINT WM_S111_READY=WM_APP+111;
 class S111ViewerLayer {
 public:
- struct Request{uint64_t serial=0;bool load=false,point=false;std::vector<NxS111Query> queries;};
+ struct Request{uint64_t serial=0;bool load=false,point=false;uint32_t projectionType=0;std::vector<NxS111Query> queries;};
  struct Result{Request request;NxResult status=NX_ERROR_NOT_READY;std::vector<NxS111DatasetInfo> datasets;std::vector<int64_t> times;std::vector<NxS111Current> values;double focusX=0,focusY=0;bool hasFocus=false;double milliseconds=0,gateWaitMilliseconds=0;};
  S111ViewerLayer(HWND,const std::filesystem::path&,const std::filesystem::path&,const std::filesystem::path&,uint32_t,const std::vector<ViewerGridSource>& sources={});
  ~S111ViewerLayer();void Submit(Request);std::unique_ptr<Result> TakeResult();
