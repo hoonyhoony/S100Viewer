@@ -2,12 +2,143 @@
 #include "framework.h"
 #include "S100Viewer.h"
 #include "MainFrm.h"
+#include <afxribbonedit.h>
+#include <afxvisualmanager.h>
 #include <fstream>
 #include <filesystem>
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
 #endif
+
+
+namespace
+{
+constexpr COLORREF kRibbonFace = RGB(244, 246, 248);
+constexpr COLORREF kRibbonText = RGB(36, 56, 75);
+constexpr COLORREF kRibbonDivider = RGB(215, 224, 232);
+constexpr COLORREF kRibbonHover = RGB(229, 238, 245);
+constexpr COLORREF kRibbonActive = RGB(214, 235, 234);
+constexpr COLORREF kRibbonAccent = RGB(8, 127, 130);
+constexpr COLORREF kRibbonDisabled = RGB(110, 124, 137);
+
+class CViewerRibbonVisualManager final : public CMFCVisualManager
+{
+    DECLARE_DYNCREATE(CViewerRibbonVisualManager)
+
+public:
+    void OnFillBarBackground(CDC* dc, CBasePane* bar, CRect client, CRect clip, BOOL nonClient) override
+    {
+        if (bar && bar->IsKindOf(RUNTIME_CLASS(CMFCRibbonBar)) && !GetGlobalData()->IsHighContrastMode()) {
+            CRect visible;
+            if (visible.IntersectRect(client, clip)) dc->FillSolidRect(visible, kRibbonFace);
+            return;
+        }
+        CMFCVisualManager::OnFillBarBackground(dc, bar, client, clip, nonClient);
+    }
+
+    void OnDrawRibbonCategory(CDC* dc, CMFCRibbonCategory* category, CRect rect) override
+    {
+        if (GetGlobalData()->IsHighContrastMode()) {
+            CMFCVisualManager::OnDrawRibbonCategory(dc, category, rect);
+            return;
+        }
+        dc->FillSolidRect(rect, kRibbonFace);
+        dc->FillSolidRect(rect.left, rect.top, rect.Width(), 1, kRibbonDivider);
+        dc->FillSolidRect(rect.left, rect.bottom - 1, rect.Width(), 1, kRibbonDivider);
+    }
+
+    COLORREF OnDrawRibbonCategoryTab(CDC* dc, CMFCRibbonTab* tab, BOOL active) override
+    {
+        if (GetGlobalData()->IsHighContrastMode() || CMFCToolBarImages::m_bIsDrawOnGlass)
+            return CMFCVisualManager::OnDrawRibbonCategoryTab(dc, tab, active);
+
+        CRect rect = tab->GetRect();
+        rect.DeflateRect(1, 2, 1, 0);
+        if (active || tab->IsHighlighted() || tab->IsFocused())
+            dc->FillSolidRect(rect, kRibbonHover);
+        if (active)
+            dc->FillSolidRect(rect.left, rect.bottom - 2, rect.Width(), 2, kRibbonAccent);
+        if (tab->IsFocused()) {
+            rect.DeflateRect(2, 2);
+            dc->DrawFocusRect(rect);
+        }
+        return kRibbonText;
+    }
+
+    COLORREF OnDrawRibbonPanel(CDC* dc, CMFCRibbonPanel* panel, CRect rect, CRect caption) override
+    {
+        if (GetGlobalData()->IsHighContrastMode())
+            return CMFCVisualManager::OnDrawRibbonPanel(dc, panel, rect, caption);
+
+        dc->FillSolidRect(rect, kRibbonFace);
+        if (!rect.IsRectEmpty())
+            dc->FillSolidRect(rect.right - 1, rect.top, 1, rect.Height(), kRibbonDivider);
+        return kRibbonText;
+    }
+
+    void OnDrawRibbonPanelCaption(CDC* dc, CMFCRibbonPanel* panel, CRect rect) override
+    {
+        if (GetGlobalData()->IsHighContrastMode()) {
+            CMFCVisualManager::OnDrawRibbonPanelCaption(dc, panel, rect);
+            return;
+        }
+        rect.DeflateRect(3, 1);
+        if (panel->GetLaunchButton().GetID() > 0)
+            rect.right = panel->GetLaunchButton().GetRect().left;
+        const COLORREF previousText = dc->SetTextColor(kRibbonText);
+        const int previousBackground = dc->SetBkMode(TRANSPARENT);
+        dc->DrawText(panel->GetName(), rect, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+        dc->SetBkMode(previousBackground);
+        dc->SetTextColor(previousText);
+    }
+
+    COLORREF OnFillRibbonButton(CDC* dc, CMFCRibbonButton* button) override
+    {
+        if (!UsesCommandColors(*button))
+            return CMFCVisualManager::OnFillRibbonButton(dc, button);
+        if (button->IsDisabled()) return kRibbonDisabled;
+
+        if (IsActive(*button))
+            dc->FillSolidRect(button->GetRect(), kRibbonActive);
+        else if (button->IsHighlighted() || button->IsFocused())
+            dc->FillSolidRect(button->GetRect(), kRibbonHover);
+        return kRibbonText;
+    }
+
+    void OnDrawRibbonButtonBorder(CDC* dc, CMFCRibbonButton* button) override
+    {
+        if (!UsesCommandColors(*button)) {
+            CMFCVisualManager::OnDrawRibbonButtonBorder(dc, button);
+            return;
+        }
+        if (button->IsDisabled()) return;
+
+        CRect rect = button->GetRect();
+        if (IsActive(*button)) dc->Draw3dRect(rect, kRibbonAccent, kRibbonAccent);
+        if (button->IsFocused()) {
+            rect.DeflateRect(2, 2);
+            dc->DrawFocusRect(rect);
+        }
+    }
+
+private:
+    static bool UsesCommandColors(const CMFCRibbonButton& button)
+    {
+        return !GetGlobalData()->IsHighContrastMode() &&
+            !CMFCToolBarImages::m_bIsDrawOnGlass &&
+            !button.IsMenuMode() && !button.IsQATMode() && !button.HasMenu() &&
+            !button.IsKindOf(RUNTIME_CLASS(CMFCRibbonEdit));
+    }
+
+    static bool IsActive(const CMFCRibbonButton& button)
+    {
+        return button.IsPressed() || (button.GetID() != ID_BUTTON_FUNC_DUALFUEL && button.IsChecked());
+    }
+};
+
+IMPLEMENT_DYNCREATE(CViewerRibbonVisualManager, CMFCVisualManager)
+}
 
 IMPLEMENT_DYNCREATE(CMainFrame, CFrameWndEx)
 
@@ -29,6 +160,7 @@ int CMainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
 {
     if (CFrameWndEx::OnCreate(lpCreateStruct) == -1)
         return -1;
+    CMFCVisualManager::SetDefaultManager(RUNTIME_CLASS(CViewerRibbonVisualManager));
     if (!m_ribbonBar.Create(this))
         return -1;
     if (!m_ribbonBar.LoadFromResource(IDR_RIBBON))

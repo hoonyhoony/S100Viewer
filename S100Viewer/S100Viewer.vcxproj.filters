@@ -81,9 +81,6 @@
     <ClInclude Include="S104ViewerDialog.h">
       <Filter>헤더 파일\S100</Filter>
     </ClInclude>
-    <ClInclude Include="S104ViewerIntegration.inl">
-      <Filter>헤더 파일\S100</Filter>
-    </ClInclude>
     <ClInclude Include="S104ViewerLayer.h">
       <Filter>헤더 파일\S100</Filter>
     </ClInclude>
@@ -97,9 +94,6 @@
       <Filter>헤더 파일\inl</Filter>
     </ClInclude>
     <ClInclude Include="S101ViewerRenderSmoke.inl">
-      <Filter>헤더 파일\inl</Filter>
-    </ClInclude>
-    <ClInclude Include="S101ViewerRenderWorker.h">
       <Filter>헤더 파일\inl</Filter>
     </ClInclude>
     <ClInclude Include="S111ViewerIntegration.inl">
@@ -128,6 +122,12 @@
     </ClInclude>
     <ClInclude Include="StrRuntimeAdapter.h">
       <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
+    <ClInclude Include="S104ViewerIntegration.inl">
+      <Filter>헤더 파일\inl</Filter>
+    </ClInclude>
+    <ClInclude Include="S101ViewerRenderWorker.h">
+      <Filter>헤더 파일\S100</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
