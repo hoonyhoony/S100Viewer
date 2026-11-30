@@ -166,23 +166,6 @@ CString Diagnostic(NxContext context, NxResult result)
     return text;
 }
 
-bool ParseHex16(const std::string& text, std::array<unsigned char, 16>& value)
-{
-    if (text.size() != 32) return false;
-    const auto hex = [](char c) -> int {
-        if (c >= '0' && c <= '9') return c - '0';
-        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-        return -1;
-    };
-    for (size_t i = 0; i != value.size(); ++i) {
-        const int high = hex(text[i * 2]), low = hex(text[i * 2 + 1]);
-        if (high < 0 || low < 0) return false;
-        value[i] = static_cast<unsigned char>((high << 4) | low);
-    }
-    return true;
-}
-
 bool IsChartLoadingView(const NxGeoBounds& view)
 {
     // Loading is driven by the configured exchange set, not a country box.
@@ -307,6 +290,7 @@ CS100ViewerView::~CS100ViewerView()
         nxCloseChart(m_context);
         nxDestroyContext(m_context);
     }
+    if (m_part15OemModule) FreeLibrary(m_part15OemModule);
 }
 
 BOOL CS100ViewerView::PreCreateWindow(CREATESTRUCT& cs)
@@ -356,7 +340,7 @@ bool CS100ViewerView::LoadViewerSettings()
             << "catalogue=" << Utf8(data/L"S101/S101_ROOT_KOREA/CATALOG.XML") << '\n'
             << "update_catalogue=" << Utf8(data/L"S101/S101_ROOT_KOREA_UPDATE/CATALOG.XML") << '\n'
             << "permit=" << Utf8(data/L"PERMIT.XML") << '\n'
-            << "permit_signature=\ncredentials=" << Utf8(data/L"NEXORA.Part15.settings") << '\n'
+            << "permit_signature=\n"
             << "trust_policy=" << trust << "\n\n[S101.Source.usa]\nenabled=true\n"
             << "catalogue=" << Utf8(data/L"S101/S101_ROOT_US/CATALOG.XML") << '\n'
             << "update_catalogue=\npermit=\npermit_signature=\ncredentials=\ntrust_policy=unsigned_plaintext\n"
@@ -598,8 +582,13 @@ bool CS100ViewerView::OpenWorldMap()
     options.abi_version = NX_ABI_VERSION;
     NxResult result = nxCreateContext(&options, &m_context);
     if (result != NX_OK) { SetStatus(Wide(nxGetResultMessage(result))); return false; }
+    result = LoadPart15OemModule();
+    if (result != NX_OK) {
+        SetStatus(CString(L"Part 15 OEM module: ") + Wide(nxGetResultMessage(result)));
+        return false;
+    }
     result = nxOpenBackgroundMap(m_context);
-    if(result==NX_OK)result=RegisterS101Sources();
+    if (result == NX_OK) result = RegisterS101Sources();
     if (result == NX_OK && m_hasSavedDepthSettings)
         result = nxSetDepthPortrayalSettings(m_context, &m_savedDepthSettings);
     if (result == NX_OK) result = nxSetDisplayMode(m_context, m_displayMode);
@@ -734,45 +723,6 @@ uint32_t CS100ViewerView::S101SourceFlags() const
     return NX_PROTECTED_OPEN_REQUIRE_TRUSTED_SIGNATURE;
 #endif
 }
-NxResult NX_CALL CS100ViewerView::CredentialCallback(void* userData, uint32_t request,
-    char* output, uint32_t outputCapacity, uint32_t* requiredBytes)
-{
-    if (!userData || !requiredBytes) return NX_ERROR_INVALID_ARGUMENT;
-    auto* view = static_cast<CS100ViewerView*>(userData);
-    return SourceCredentialCallback(&view->m_sources.s101Credentials,request,output,outputCapacity,requiredBytes);
-}
-NxResult NX_CALL CS100ViewerView::SourceCredentialCallback(void* userData,uint32_t request,char* output,uint32_t outputCapacity,uint32_t* requiredBytes) {
-    if(!userData || !requiredBytes)return NX_ERROR_INVALID_ARGUMENT;
-    std::ifstream input(*static_cast<fs::path*>(userData),std::ios::binary);
-    if (!input) return NX_ERROR_IO;
-    std::string identifier, keyText, hardwareText, line;
-    while (std::getline(input, line)) {
-        line = Trim(line);
-        if (line.empty() || line[0] == '#') continue;
-        const auto separator = line.find('=');
-        if (separator == std::string::npos) return NX_ERROR_DATA;
-        const auto name = Trim(line.substr(0, separator));
-        auto value = Trim(line.substr(separator + 1));
-        if (name == "M_ID") identifier = value;
-        else if (name == "M_KEY") keyText = value;
-        else if (name == "HW_ID") hardwareText = value;
-        SecureZeroMemory(value.data(),value.size());SecureZeroMemory(line.data(),line.size());
-    }
-    std::array<unsigned char, 16> key{}, hardware{};
-    const bool valid = identifier.size() == 6 && ParseHex16(keyText, key) && ParseHex16(hardwareText, hardware);
-    SecureZeroMemory(keyText.data(),keyText.size());SecureZeroMemory(hardwareText.data(),hardwareText.size());
-    if (!valid) { SecureZeroMemory(key.data(), key.size()); SecureZeroMemory(hardware.data(), hardware.size()); return NX_ERROR_AUTHORIZATION; }
-    const void* source = request == NX_CREDENTIAL_MANUFACTURER_ID ? static_cast<const void*>(identifier.data()) : request == NX_CREDENTIAL_MANUFACTURER_KEY ? static_cast<const void*>(key.data()) : request == NX_CREDENTIAL_HARDWARE_ID ? static_cast<const void*>(hardware.data()) : nullptr;
-    const uint32_t size = request == NX_CREDENTIAL_MANUFACTURER_ID ? 6u : source ? 16u : 0u;
-    *requiredBytes = size;
-    if (!source) { SecureZeroMemory(key.data(), key.size()); SecureZeroMemory(hardware.data(), hardware.size()); return NX_ERROR_INVALID_ARGUMENT; }
-    if (!output || outputCapacity < size) { SecureZeroMemory(key.data(), key.size()); SecureZeroMemory(hardware.data(), hardware.size()); return NX_ERROR_BUFFER_TOO_SMALL; }
-    std::memcpy(output, source, size);
-    SecureZeroMemory(key.data(), key.size());
-    SecureZeroMemory(hardware.data(), hardware.size());
-    return NX_OK;
-}
-
 NxResult CS100ViewerView::BeginExchangeScenePreparation(bool progressive)
 {
     UiScope uiPhase{*this,L"scene_begin"};
@@ -842,8 +792,6 @@ NxResult CS100ViewerView::BeginExchangeScenePreparation(bool progressive)
     options.update_catalogue_path = fs::exists(update) ? updatePath.c_str() : nullptr;
     options.permit_path = permitPath.empty() ? nullptr : permitPath.c_str();
     options.permit_signature_path = signaturePath.empty() ? nullptr : signaturePath.c_str();
-    options.credential_callback = &CredentialCallback;
-    options.credential_user_data = this;
     ConfigureRegisteredRequest(options);
     options.bounds = view;
     NxGeoBounds selection = view;
@@ -1132,7 +1080,7 @@ void CS100ViewerView::PollExchangeScenePreparation()
     }
     else {
 #ifdef _DEBUG
-        SetStatus(failure + L" - verify local data paths and development permit settings.");
+        SetStatus(failure + L" - verify local data paths and Permit and OEM module.");
 #else
         SetStatus(failure);
 #endif
@@ -1987,8 +1935,6 @@ void CS100ViewerView::StartRouteValidation()
     sources.update_catalogue_path = fs::exists(update) ? updatePath.c_str() : nullptr;
     sources.permit_path = permitPath.empty() ? nullptr : permitPath.c_str();
     sources.permit_signature_path = signaturePath.empty() ? nullptr : signaturePath.c_str();
-    sources.credential_callback = &CredentialCallback;
-    sources.credential_user_data = this;
     ConfigureRegisteredRequest(sources);
     NxRouteSafetyProfile safety{ sizeof(NxRouteSafetyProfile), 0, kRouteDraughtMeters,
         kRouteStaticUkcMeters, 0.0, kRouteMinimumDepthMeters };
@@ -2114,8 +2060,6 @@ void CS100ViewerView::ShowSounding(CPoint point)
     sources.update_catalogue_path = fs::exists(update) ? updatePath.c_str() : nullptr;
     sources.permit_path = permitPath.empty() ? nullptr : permitPath.c_str();
     sources.permit_signature_path = signaturePath.empty() ? nullptr : signaturePath.c_str();
-    sources.credential_callback = &CredentialCallback;
-    sources.credential_user_data = this;
     ConfigureRegisteredRequest(sources);
     NxSoundingInfo sounding{ sizeof(NxSoundingInfo) };
     result = nxFindNearestExchangeSounding(m_context, &sources, longitude, latitude, 1000000.0, &sounding);
@@ -3286,7 +3230,7 @@ void CS100ViewerView::OnLoadScene()
     const NxResult result = BeginExchangeScenePreparation(false);
     if (result != NX_OK) {
 #ifdef _DEBUG
-        SetStatus(Diagnostic(m_context, result) + L" - verify local data paths and development permit settings.");
+        SetStatus(Diagnostic(m_context, result) + L" - verify local data paths and Permit and OEM module.");
 #else
         SetStatus(Wide(nxGetResultMessage(result)) + L" - Release requires provider-trusted Part 15 signatures.");
 #endif

@@ -28,7 +28,6 @@ void CS100ViewerView::RunS102Smoke()
             sources.update_catalogue_path=update.empty()?nullptr:update.c_str();
             sources.permit_path=permit.empty()?nullptr:permit.c_str();
             sources.permit_signature_path=signature.empty()?nullptr:signature.c_str();
-            sources.credential_callback=&CredentialCallback; sources.credential_user_data=this;
             NxSoundingInfo sounding{sizeof(sounding)};
             const auto status=nxFindNearestExchangeSounding(m_context,&sources,128.96,35.05,1000000,&sounding);
             if(!check(status==NX_OK && std::isfinite(sounding.depth_meters),

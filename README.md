@@ -86,8 +86,8 @@ graph TD
 - 대규모 해도 영역 이동 시 화면이 멈추지 않고 단계적으로 디테일을 올리는 점진적 씬 커밋(Progressive Scene Preparation) 구조를 갖추고 있습니다.
 
 ### 5. S-100 Part 15 사이버 보안 및 전자서명 인증
-- 해도 데이터의 무결성과 기밀성을 보장하는 **IHO S-100 Part 15 보안 규격**을 완벽 지원합니다.
-- `NEXORA.Part15.settings` 및 자격증명 콜백(`SourceCredentialCallback`)을 통해 인가된 데이터셋과 디지털 서명을 실시간 검증합니다.
+- S-101 보호 해도의 Permit, 공급사 서명, 신뢰 루트 검증과 복호화를 지원합니다. 개발용 Viewer는 실행 파일 옆 `NEXORA.Part15OemTest.dll`을 로드해 IHO 공개 시험 프로필로 발급된 공급사 Permit을 사용합니다. 기존 `credentials`와 `S101_credentials` 항목은 설정 호환을 위해 인식하며 파일은 읽지 않습니다.
+- Release의 `part15_trust_root`, Permit 및 Permit 서명 설정은 계속 필요합니다. 시험 DLL의 고정 설치 ID는 IHO 공개 시험용입니다. 고객 배포용 모듈은 [NEXORA 개발 계획](../NEXORA/docs/NEXORA-Part15-Offline-OEM-Plan.ko.md)을 따릅니다.
 
 ---
 

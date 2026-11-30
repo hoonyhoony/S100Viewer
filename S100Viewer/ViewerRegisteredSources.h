@@ -1,7 +1,7 @@
 // Included inside ViewerSourcePaths; host configuration, not SDK ABI.
     struct S101Source {
         bool enabled=true;
-        Path catalogue,update,permit,signature,credentials;
+        Path catalogue,update,permit,signature;
         std::string trust="trusted";
     };
     bool sourceListPresent=false;
@@ -34,9 +34,9 @@
         auto& source=s101Sources[id];
         if(key=="enabled") {if(value!="true"&&value!="false")return false;source.enabled=value=="true";return true;}
         if(key=="trust_policy") {if(value!="trusted"&&value!="development"&&value!="unsigned_plaintext")return false;source.trust=value;return true;}
+        if (key == "credentials") return true; // Legacy setting; never opened.
         Path* path=key=="catalogue"?&source.catalogue:key=="update_catalogue"?&source.update:
-            key=="permit"?&source.permit:key=="permit_signature"?&source.signature:
-            key=="credentials"?&source.credentials:nullptr;
+            key=="permit"?&source.permit:key=="permit_signature"?&source.signature:nullptr;
         if(!path)return false;
         *path=std::filesystem::u8path(value);
         if(!path->empty()&&!path->is_absolute())*path=directory/(*path);

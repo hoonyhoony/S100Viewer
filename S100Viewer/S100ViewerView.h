@@ -161,7 +161,8 @@ protected:
     bool m_s101Protected=true;
     NxResult RegisterS101Sources();
     void ConfigureRegisteredRequest(NxExchangeSceneOptions& options) const;
-    static NxResult NX_CALL SourceCredentialCallback(void*,uint32_t,char*,uint32_t,uint32_t*);
+    HMODULE m_part15OemModule = nullptr;
+    NxResult LoadPart15OemModule();
     uint32_t S101SourceFlags() const;
     std::filesystem::path m_worldShp;
     std::filesystem::path m_settingsPath;
@@ -408,8 +409,6 @@ protected:
     void ShowSounding(CPoint point);
     bool HandleDepthKey(UINT character,UINT flags,CPoint point);
     void DrawRoutePanel(CDC* dc, const CRect& viewport);
-    static NxResult NX_CALL CredentialCallback(void* user_data, uint32_t request,
-        char* output, uint32_t output_capacity, uint32_t* required_bytes);
 
     ViewerDisplayMode m_displayModeState{ ViewerDisplayMode::S101_Only };
     uint64_t m_layoutGeneration{ 0 };
