@@ -1,41 +1,41 @@
 # 🌊 S100Viewer
 
 > **Hydrographic Multi-Layer Chart & Navigation System**  
-> IHO S-100 표준 프레임워크 기반 해양 공간정보 뷰어, 3D 지구본-평면 하이브리드 차트 및 항로 안전 검증 애플리케이션
+> An IHO S-100 standard-based maritime geospatial viewer, 3D globe-to-planar hybrid chart application, and route safety verification platform
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%20x64-blue.svg)](#빌드-및-실행-환경)
-[![Framework](https://img.shields.io/badge/Framework-MFC%20%7C%20C%2B%2B17%2F20-blueviolet.svg)](#기술-스택-및-외부-라이브러리-구성)
-[![Engine](https://img.shields.io/badge/Engine-NEXORA%20Core%20SDK-orange.svg)](#핵심-아키텍처-및-nexora-엔진-활용)
-[![Standards](https://img.shields.io/badge/IHO%20Standards-S--101%20%7C%20S--102%20%7C%20S--104%20%7C%20S--111%20%7C%20S--124-brightgreen.svg)](#지원-해양-데이터-표준-iho-s-100-series)
-[![Projections](https://img.shields.io/badge/Projections-Mercator%20%7C%20Polar%20N%2FS%20%7C%203D%20Globe-teal.svg)](#2-globe-overview--극지방-투영계polar-stereographic-지원)
-[![License](https://img.shields.io/badge/License-Proprietary-red.svg)](#라이선스)
-
----
-
-## 📌 목차
-1. [프로젝트 개요](#-프로젝트-개요)
-2. [핵심 아키텍처 및 NEXORA 엔진 활용](#-핵심-아키텍처-및-nexora-엔진-활용)
-3. [지원 해양 데이터 표준 (IHO S-100 Series)](#-지원-해양-데이터-표준-iho-s-100-series)
-4. [주요 기능](#-주요-기능)
-   - [DualFuel (S-101 & S-57 하이브리드 연동)](#1-dualfuel-s-101--s-57-하이브리드-연동)
-   - [Globe Overview & 극지방 투영계(Polar Stereographic) 지원](#2-globe-overview--극지방-투영계polar-stereographic-지원)
-   - [동적 수위 보정 (Water Level Adjustment - WLA)](#3-동적-수위-보정-water-level-adjustment---wla)
-   - [항로 검사 및 안전 여유 수심(UKC) 검증](#4-항로-검사-및-안전-여유-수심ukc-검증)
-   - [비동기 렌더링 & GPU 가속](#5-비동기-렌더링--gpu-가속)
-5. [기술 스택 및 외부 라이브러리 구성](#-기술-스택-및-외부-라이브러리-구성)
-6. [UI 구성 및 조작 체계 (리본 UI & 단축키)](#-ui-구성-및-조작-체계-리본-ui--단축키)
-7. [프로젝트 디렉토리 구조](#-프로젝트-디렉토리-구조)
-8. [빌드 및 실행 환경](#-빌드-및-실행-환경)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20x64-blue.svg)](#build-and-runtime-environment)
+[![Framework](https://img.shields.io/badge/Framework-MFC%20%7C%20C%2B%2B17%2F20-blueviolet.svg)](#technology-stack-and-external-libraries)
+[![Engine](https://img.shields.io/badge/Engine-NEXORA%20Core%20SDK-orange.svg)](#core-architecture-and-nexora-integration)
+[![Standards](https://img.shields.io/badge/IHO%20Standards-S--101%20%7C%20S--102%20%7C%20S--104%20%7C%20S--111%20%7C%20S--124-brightgreen.svg)](#supported-iho-s-100-standards)
+[![Projections](https://img.shields.io/badge/Projections-Mercator%20%7C%20Polar%20N%2FS%20%7C%203D%20Globe-teal.svg)](#2-globe-overview--polar-stereographic-projections)
+[![License](https://img.shields.io/badge/License-Proprietary-red.svg)](#license)
 
 ---
 
-## 📖 프로젝트 개요
+## 📌 Table of Contents
+1. [Overview](#-overview)
+2. [Core Architecture and NEXORA Integration](#-core-architecture-and-nexora-integration)
+3. [Supported IHO S-100 Standards](#-supported-iho-s-100-standards)
+4. [Key Features](#-key-features)
+   - [DualFuel (S-101 & S-57 Hybrid Synchronization)](#1-dualfuel-s-101--s-57-hybrid-synchronization)
+   - [Globe Overview & Polar Stereographic Projections](#2-globe-overview--polar-stereographic-projections)
+   - [Water Level Adjustment (WLA)](#3-water-level-adjustment-wla)
+   - [Route Check & Under Keel Clearance (UKC) Validation](#4-route-check--under-keel-clearance-ukc-validation)
+   - [Asynchronous Rendering & GPU Acceleration](#5-asynchronous-rendering--gpu-acceleration)
+5. [Technology Stack and External Libraries](#-technology-stack-and-external-libraries)
+6. [UI Layout & Controls (Ribbon UI & Shortcuts)](#-ui-layout--controls-ribbon-ui--shortcuts)
+7. [Project Directory Structure](#-project-directory-structure)
+8. [Build and Runtime Environment](#-build-and-runtime-environment)
 
-**S100Viewer**는 국제수로기구(IHO)의 차세대 범용 수로 데이터 모델인 **S-100 표준 체계**를 기반으로 구현된 해도 뷰어 애플리케이션입니다.
+---
 
-기존의 전자해도(S-57) 환경을 넘어 **S-101 전자해도(ENC)**, **S-102 고해상도 수심 격자**, **S-104 조위/수위 시계열**, **S-111 표층 조류 벡터**, **S-124 항행경보** 등 다양한 해양 공간정보를 단일 화면에 복합 레이어로 중첩(Overlay) 및 렌더링합니다.
+## 📖 Overview
 
-또한 **3D 지구본 개요 모드(Globe Overview)**와 **극지방 투영계(Polar North/South)**를 지원하여 적도부터 양극(북극·남극) 해역까지 투영 변환을 제공하며, 데이터 전환기를 대비해 레거시 S-57 엔진과 나란히 비교할 수 있는 **DualFuel 모드**를 지원합니다.
+**S100Viewer** is a hydrographic chart viewer built on the International Hydrographic Organization (IHO) **S-100 Universal Hydrographic Data Model**.
+
+Moving beyond legacy 2D Electronic Navigational Charts (S-57), it overlays and renders multiple maritime geospatial datasets in a single view—including **S-101 ENC**, **S-102 Bathymetric Surface**, **S-104 Water Level Information**, **S-111 Surface Currents**, and **S-124 Navigational Warnings**.
+
+It also supports a **3D Globe Overview** mode and **Polar Stereographic projections (Polar North/South)** to handle navigation from equatorial waters to high-latitude polar regions, along with a **DualFuel mode** for side-by-side comparison with legacy S-57 charts during the S-100 transition period.
 
 ![S100Viewer Main Screen](docs/images/main_screen.jpg)
 
@@ -68,84 +68,84 @@ graph TD
 
 ---
 
-## ⚡ 핵심 아키텍처 및 NEXORA 엔진 활용
+## ⚡ Core Architecture and NEXORA Integration
 
-본 프로젝트는 수로 데이터 연산 및 렌더링 엔진인 **NEXORA SDK**를 코어로 채택하여 통합 파이프라인을 구축하였습니다.
+This application uses the **NEXORA SDK** as its core hydrographic processing and rendering engine.
 
-### 1. 비동기 백그라운드 렌더링 파이프라인 (`S101ViewerRenderWorker`)
-- 대용량 지리공간 데이터 파싱 및 렌더링 시 UI 스레드의 블로킹(Jank)을 방지하기 위해 작업자 스레드(`std::thread`) 기반 렌더링 모델을 적용했습니다.
-- `NxRenderSnapshot`을 통해 스냅샷 기반의 스레드 안전성을 확보하며, 백그라운드에서 프레임을 완성한 뒤 윈도우 메시지(`WM_S101_FRAME_READY`, `WM_S101_GPU_PRESENTED`)로 프론트 버퍼와 스왑합니다.
+### 1. Asynchronous Background Rendering Pipeline (`S101ViewerRenderWorker`)
+- Offloads heavy geospatial parsing and rendering onto a dedicated worker thread (`std::thread`) to prevent UI thread blocking (jank).
+- Uses `NxRenderSnapshot` for thread-safe frame generation and swaps completed frames into the front buffer via Windows messages (`WM_S101_FRAME_READY`, `WM_S101_GPU_PRESENTED`).
 
-### 2. 하이브리드 GPU 프레젠테이션 지원
-- 일반 GDI/BGRA 비트맵 캔버스 렌더링뿐만 아니라, Direct GPU 가속 윈도우 핸들(`m_mapGpuHwnd`)을 통한 하드웨어 가속 출력을 지원하여 고해상도 환경에서도 부드러운 패닝/줌을 제공합니다.
+### 2. Hybrid GPU Presentation
+- Supports both standard GDI/BGRA bitmap canvas rendering and hardware-accelerated output through a Direct GPU child window handle (`m_mapGpuHwnd`) for smooth panning and zooming on high-resolution displays.
 
-### 3. 명시적 뷰 모드 및 원자적 카메라 전환 (`nxTransitionToPlanarView`)
-- 3D 지구본 개요 모드(`NX_VIEW_MODE_EXPLICIT_GLOBE`)와 평면 차트 뷰(`Mercator` / `Polar North` / `Polar South`) 간의 상태를 분리하여 관리합니다.
-- 뷰 전환 시 진행 중이던 비동기 씬/오버레이 작업을 취소하고, SDK의 원자적 전환 API 성공 여부를 확인한 뒤 뷰어 상태를 커밋합니다.
+### 3. Explicit View Modes & Atomic Camera Transitions (`nxTransitionToPlanarView`)
+- Separates state management between the 3D Globe Overview (`NX_VIEW_MODE_EXPLICIT_GLOBE`) and planar chart views (`Mercator` / `Polar North` / `Polar South`).
+- Safely cancels pending asynchronous scene/overlay work before switching modes and commits viewer state only after the SDK's atomic transition succeeds.
 
-### 4. 캐시 및 점진적 씬 로딩 (`NEXORA.PreparedCache`)
-- 지오메트리와 속성 데이터를 반복 해석하는 비용을 줄이기 위해 최대 2GB 규모의 바이너리 프리페어드 캐시(`prepared_cache_maximum_mebibytes=2048`)를 운용합니다.
-- 넓은 해도 영역 이동 시 화면이 멈추지 않고 단계적으로 디테일을 갱신하는 점진적 씬 커밋(Progressive Scene Preparation) 구조를 갖추고 있습니다.
+### 4. Prepared Cache & Progressive Scene Loading (`NEXORA.PreparedCache`)
+- Uses a binary prepared cache (`prepared_cache_maximum_mebibytes=2048`, up to 2 GiB) to reduce repeated geometry and attribute parsing overhead.
+- Implements progressive scene commits so large chart areas render incrementally without freezing the viewport during pan or zoom operations.
 
-### 5. S-100 Part 15 사이버 보안 및 전자서명 인증
-- 해도 데이터의 무결성과 기밀성을 위한 **IHO S-100 Part 15 보안 규격**을 지원합니다.
-- `NEXORA.Part15.settings` 및 자격증명 콜백(`SourceCredentialCallback`)을 통해 인가된 데이터셋과 디지털 서명을 검증합니다.
+### 5. S-100 Part 15 Security & Digital Signatures
+- Supports the **IHO S-100 Part 15** data protection scheme for chart integrity and confidentiality.
+- Validates authorized datasets and digital signatures using `NEXORA.Part15.settings` and the credential callback (`SourceCredentialCallback`).
 
 ---
 
-## 🗺 지원 해양 데이터 표준 (IHO S-100 Series)
+## 🗺 Supported IHO S-100 Standards
 
-| 표준 규격 | 명칭 (Specification) | 구현 특징 및 역할 |
+| Standard | Name | Implementation Details |
 |:---:|:---|:---|
-| **S-101** | 차세대 전자해도<br>*(Electronic Navigational Chart)* | • S-101 공식 카탈로그 및 심볼 포트레이얼(Portrayal) 렌더링<br>• Shallow / Safety / Deep Contour 사용자 지정 등심선 제어<br>• 2-Shade / 4-Shade 수심 음영 및 주·야간 컬러 테이블 지원 |
-| **S-102** | 고해상도 수심 격자<br>*(Bathymetric Surface)* | • HDF5 기반 격자 수심 데이터 렌더링 (`NxS102PlanarRenderView`)<br>• Mercator 및 Polar North/South 투영계 모두에서 중첩 지원<br>• 마우스 커서 위치 수심 및 불확실성(Uncertainty) 질의 |
-| **S-104** | 조위 / 수위 시계열<br>*(Water Level Information)* | • 시계열 수위 관측값 및 예측(Forecast) 데이터 파싱<br>• UTC 시각별 단계별 탐색 UI 및 실시간 동기화 모드<br>• S-102 수심 표면과 결합한 동적 수심 보정(Dynamic Adjustment) |
-| **S-111** | 표층 조류 정보<br>*(Surface Currents)* | • 유향(Direction) 및 유속(Speed)을 시각화하는 동적 벡터 화살표 오버레이<br>• 시간대별 조류 변화 시뮬레이션 및 극지방 투영계 벡터 정합 지원<br>• 커서 위치 조류 벡터 조회 |
-| **S-124** | 항행경보<br>*(Navigational Warnings)* | • 항행경보 메시지 및 위험 해역 지오메트리 파싱<br>• 해도 상 위험 구역 강조 오버레이 및 경보 목록 연계 |
+| **S-101** | Electronic Navigational Chart | • Renders official S-101 Feature & Portrayal Catalogues<br>• Configurable Shallow / Safety / Deep depth contours<br>• 2-Shade / 4-Shade depth palettes and Day / Dusk / Night color tables |
+| **S-102** | Bathymetric Surface | • HDF5-based gridded bathymetry rendering (`NxS102PlanarRenderView`)<br>• Supported across Mercator, Polar North, and Polar South projections<br>• Real-time cursor query for gridded depth and uncertainty values |
+| **S-104** | Water Level Information | • Parses time-series water level observations and forecasts<br>• Interactive UTC time-step navigation and real-time sync mode<br>• Combines with S-102 surfaces for dynamic depth adjustment |
+| **S-111** | Surface Currents | • Dynamic vector arrow overlay visualizing current direction and speed<br>• Time-series simulation and polar projection vector alignment<br>• Point query for exact current speed and direction at the cursor |
+| **S-124** | Navigational Warnings | • Parses navigational warning messages and hazard geometries<br>• Highlights affected maritime areas on the chart and links to route checks |
 
 ---
 
-## 🌟 주요 기능
+## 🌟 Key Features
 
-### 1. DualFuel (S-101 & S-57 하이브리드 연동)
-IHO S-100 전환기 동안 항해사가 기존 S-57 해도와 신규 S-101 해도를 나란히 비교할 수 있도록 지원합니다.
-- **`StrRuntimeAdapter`**: 레거시 S-57 ENC 렌더링 엔진인 `STRLib.dll`을 동적으로 로드하고, HASP 하드웨어 동글 라이선스를 확인합니다.
-- **카메라 동기화**: 마우스 조작, 화면 패닝, 휠 줌, 회전 시 S-101 화면과 S-57 화면의 중심 좌표(위·경도), 축척, 회전각을 양방향 동기화(`SyncCameraToS57`, `SyncCameraToS101`)합니다.
+### 1. DualFuel (S-101 & S-57 Hybrid Synchronization)
+Enables mariners to compare legacy S-57 charts and new S-101 charts side by side during the IHO S-100 transition period.
+- **`StrRuntimeAdapter`**: Dynamically loads `STRLib.dll` at runtime (`LoadLibraryExW`) and checks Sentinel HASP hardware dongle licensing.
+- **Bidirectional Camera Sync**: Synchronizes center coordinates (lat/lon), display scale, and rotation angle in real time between the S-101 and S-57 viewports (`SyncCameraToS57`, `SyncCameraToS101`).
 
-### 2. Globe Overview & 극지방 투영계(Polar Stereographic) 지원
+### 2. Globe Overview & Polar Stereographic Projections
 - **Globe Overview (`GlobeOverviewIntegration.inl`)**:
-  - 3D 지구본 상태에서 전 세계 해역을 회전·탐색하고, 원하는 지점을 클릭해 마커를 지정할 수 있습니다.
-  - **`Open Chart Here` (`Enter`)**: 선택된 좌표의 위도에 따라 평면 투영계(위도 75° 이상 시 Polar North/South, 미만 시 Mercator)를 결정하며, 지구본의 현재 시선 회전각을 계산하여 정북(True North) 방향에 맞춰 차트 뷰로 전환합니다.
-- **Polar 투영계 및 자동/수동 전환**:
-  - **Mercator**, **Polar North (`EPSG:5041`)**, **Polar South (`EPSG:5042`)** 평면 투영계를 지원합니다.
-  - `Ctrl+Shift+A`를 통해 위도에 따라 투영계가 자동으로 전환되는 Auto 모드를 켜고 끌 수 있으며, `Ctrl+Shift+P`로 수동 순환 전환이 가능합니다.
-  - S-102 수심, S-104 조위 보정, S-111 조류 오버레이가 극지방 투영계에서도 정합됩니다.
+  - Rotate and explore the globe in 3D, and click any point to place a target selection marker.
+  - **`Open Chart Here` (`Enter`)**: Automatically selects the planar projection based on target latitude (Polar North/South at ≥75°, Mercator otherwise) and computes the True North-aligned chart rotation from the globe camera basis.
+- **Polar Projections & Auto/Manual Switching**:
+  - Supports **Mercator**, **Polar North (`EPSG:5041`)**, and **Polar South (`EPSG:5042`)**.
+  - Toggle latitude-based automatic projection switching with `Ctrl+Shift+A` or cycle manually with `Ctrl+Shift+P`.
+  - S-102 bathymetry, S-104 water level adjustments, and S-111 current vectors remain aligned across polar projections.
 
-### 3. 동적 수위 보정 (Water Level Adjustment - WLA)
-- 고정된 해도 기준면(Chart Datum) 기반의 수심 표시 한계를 보완하기 위해, **S-102 수심 격자 + S-104 시계열 조위**를 결합합니다.
-- 현재 항해 시각 또는 특정 계획 시각의 조위 상승/하강을 수심에 반영하여 실제 가용 수심을 산출합니다.
+### 3. Water Level Adjustment (WLA)
+- Integrates **S-102 bathymetric grids** with **S-104 time-series water levels** to move beyond static Chart Datum soundings.
+- Applies tidal rise or fall at the active or planned UTC timestamp to compute actual available water depth.
 
-### 4. 항로 검사 및 안전 여유 수심(UKC) 검증
-- **웨이포인트 기반 항로 작성**: 마우스 좌클릭으로 변침점을 추가하고 우클릭으로 항로 유효성 검사를 수행합니다.
-- **UKC (Under Keel Clearance) 분석**: 선박의 흘수(Draft)와 안전 여유 수심을 기반으로 각 항로 구간(Leg)의 최소 수심, 수위 보정값, 불확실성 상한을 평가합니다.
-- **S-124 항행경보 교차 분석**: 계획된 항로가 항행경보 발령 구역과 교차하는지 공간 연산을 통해 확인하고, 상세 리포트를 제공합니다.
+### 4. Route Check & Under Keel Clearance (UKC) Validation
+- **Waypoint Route Planning**: Left-click to add waypoints and right-click to run route validation.
+- **UKC Analysis**: Evaluates each leg's minimum depth, water level adjustment, required depth, and uncertainty bounds based on vessel draft and safety margins.
+- **S-124 Warning Intersection**: Checks planned route legs against active S-124 navigational warning geometries and generates an evidence report.
 
-### 5. 비동기 렌더링 & GPU 가속
-- **줌 애니메이션**: 앵커 기준 지수 보간을 적용한 부드러운 마우스 휠 줌(`StartZoomAnimation`).
-- **360도 전방향 지도 회전**: `CDisplayRotate`를 통해 0.0° ~ 359.9° 자유 회전 및 Head-Up, Course-Up 인터페이스 대응.
-- **스모크 테스트(Smoke Tests) 내장**: S101, S102, S104, S111, Alaska 대용량 데이터, GPU 프레젠테이션, 캔버스 리필은 물론 **Globe Overview** 및 **Polar 투영계 5종(Drag, Auto, S102, S104, S111)** 검증용 스모크 테스트 루틴을 내장하고 있습니다.
+### 5. Asynchronous Rendering & GPU Acceleration
+- **Smooth Zoom Animation**: Cursor-anchored exponential interpolation for mouse wheel zooming (`StartZoomAnimation`).
+- **360° Display Rotation**: Free rotation from `0.0°` to `359.9°` via `CDisplayRotate`, supporting Head-Up and Course-Up orientations.
+- **Built-in Smoke Tests**: Includes automated inline smoke test routines for S-101, S-102, S-104, S-111, Alaska datasets, GPU presentation, canvas refill, **Globe Overview**, and **Polar projections (Drag, Auto, S102, S104, S111)**.
 
 ---
 
-## 🛠 기술 스택 및 외부 라이브러리 구성
+## 🛠 Technology Stack and External Libraries
 
-### 핵심 런타임 및 컴파일러
+### Core Runtime & Compiler
 - **Language**: C++17 / C++20
 - **Framework**: Microsoft Foundation Classes (MFC Ribbon Framework), Win32 API
 - **Build System**: Visual Studio 2022 (MSVC Toolset v143), x64 Architecture
 
-### 외부 GIS 및 공간정보 라이브러리 (`STRLibrary`)
-해양 및 지리공간 데이터 처리를 위해 아래의 C/C++ 오픈소스 라이브러리 및 상용 모듈을 연동합니다.
+### External GIS & Geospatial Libraries (`STRLibrary`)
+Integrates the following C/C++ open-source libraries and modules for geospatial and maritime data processing:
 
 ```text
 STRLibrary
@@ -158,104 +158,104 @@ STRLibrary
 
 ---
 
-## 🎮 UI 구성 및 조작 체계 (리본 UI & 단축키)
+## 🎮 UI Layout & Controls (Ribbon UI & Shortcuts)
 
-### 1. 커스텀 리본(Ribbon) 인터페이스 (`CViewerRibbonVisualManager`)
-커스텀 비주얼 매니저 기반의 리본 바를 제공합니다:
-- **Display Information**: 위·경도 입력 이동 및 축척 콤보박스 (`1:1,000` ~ `1:1,000,000`)
-- **Display**: Display Mode, Display Color, DualFuel, Rotate, Route Planner, Setting 제어
-- **Globe**: `Globe` (지구본 개요 열기/닫기), `Open Chart` (선택 지점 차트 열기), `Close Globe`
-- **S-102 / S-104 / S-111**: 각 레이어 토글, Alaska/자료 위치 이동, 조류 시계열 `Prev`/`Next` 탐색
+### 1. Custom Ribbon Interface (`CViewerRibbonVisualManager`)
+Provides a custom-themed MFC Ribbon bar organized into functional panels:
+- **Display Information**: Direct Latitude/Longitude input and Scale combobox (`1:1,000` to `1:1,000,000`)
+- **Display**: Display Mode, Display Color, DualFuel, Rotate, Route Planner, Setting
+- **Globe**: `Globe` (toggle overview), `Open Chart` (open planar chart at selection), `Close Globe`
+- **S-102 / S-104 / S-111**: Layer toggles, quick navigation to Alaska/dataset locations, and `Prev`/`Next` time-step controls
 
-### 2. 원터치 키보드 단축키 및 HUD 가이드
-우측 상단 `ViewerShortcutHud` 및 하단 `ViewerNavigationBar`를 통해 현재 좌표, 축척, 상태 및 주요 단축키를 안내합니다.
+### 2. Keyboard Shortcuts & HUD Guide
+A collapsible `ViewerShortcutHud` (top-right) and `ViewerNavigationBar` (bottom) display live coordinates, scale, status, and key bindings.
 
-| 분류 | 키 (Key) | 기능 설명 |
+| Category | Key | Action |
 |:---|:---:|:---|
-| **도움말 & 활동** | `F1` | 키보드 가이드 HUD 보이기 / 숨기기 |
-| | `F2` | 최근 활동 로그 및 상세 내역(Activity Log) 창 열기 |
-| **레이어 제어** | `F5` | S-102 격자 수심 레이어 토글 (ON / OFF) |
-| | `F6` | S-104 조위/수위 시계열 제어 다이얼로그 열기 |
-| | `F7` | S-111 표층 조류 레이어 토글 (ON / OFF) |
-| **커서 위치 조회** | `1` | 커서 위치 S-101 전자해도 수심 조회 (Sounding) |
-| | `2` | 커서 위치 S-102 격자 수심 조회 (Grid Depth) |
-| | `3` | 커서 위치 S-104 조위/수위 조회 (Water Level) |
-| | `4` | 커서 위치 S-111 표층 조류 유향/유속 조회 (Current) |
-| **지구본 & 투영 제어** | `Ctrl+Shift+G` | 3D Globe Overview 모드 열기 / 닫기 |
-| | `Enter` | *(Globe 모드)* 선택 지점 또는 중심 좌표로 평면 차트 열기 (`Open Chart Here`) |
-| | `Esc` | *(Globe 모드)* 지구본 모드 종료 및 이전 차트 복귀 |
-| | `Ctrl+Shift+P` | 평면 투영계 수동 순환 (Mercator ↔ Polar North ↔ Polar South) |
-| | `Ctrl+Shift+A` | 위도 기반 자동 투영 전환(Auto Projection) 토글 |
-| **지도 제어** | `Home` | 해도 전체 영역 맞춤 (Fit to Screen) |
-| | `R` | 해도 데이터 다시 읽기 (Reload) |
-| | `K` | 한반도 해역으로 이동 (Go to Korea) |
-| | `A` | 알래스카 S-102 수심 데이터 영역으로 이동 |
-| **항로 및 검사** | `L` | 항로 안전 검증 상세 근거 확인 (Route Evidence) |
-| | `PgUp` / `PgDn` | 항로 검사 결과 페이지 이전 / 다음 이동 |
-| | `Esc` | *(차트 모드)* 항로 모드 취소 및 검사 오버레이 초기화 |
-| **마우스 조작** | `Drag` | 지도 이동 (Pan) / 지구본 회전 |
-| | `Wheel` | 커서 중심 줌인 / 줌아웃 (Smooth Zoom) |
-| | `좌클릭 / 우클릭` | *(Globe 모드)* 좌클릭: 타겟 지점 선택<br>*(항로 모드)* 좌클릭: 웨이포인트 추가 / 우클릭: 검증 실행 |
+| **Help & Activity** | `F1` | Show / hide keyboard shortcut HUD |
+| | `F2` | Open recent activity log & details |
+| **Layer Controls** | `F5` | Toggle S-102 bathymetric depth layer |
+| | `F6` | Open S-104 water level / time dialog |
+| | `F7` | Toggle S-111 surface currents layer |
+| **Query at Cursor** | `1` | Query S-101 sounding at cursor |
+| | `2` | Query S-102 gridded depth at cursor |
+| | `3` | Query S-104 water level at cursor |
+| | `4` | Query S-111 surface current at cursor |
+| **Globe & Projections** | `Ctrl+Shift+G` | Toggle 3D Globe Overview mode |
+| | `Enter` | *(Globe mode)* Open planar chart at selected point (`Open Chart Here`) |
+| | `Esc` | *(Globe mode)* Close Globe Overview and restore previous view |
+| | `Ctrl+Shift+P` | Cycle planar projection manually (Mercator ↔ Polar North ↔ Polar South) |
+| | `Ctrl+Shift+A` | Toggle latitude-based Auto Projection switching |
+| **Map Navigation** | `Home` | Fit map to chart extent |
+| | `R` | Reload chart datasets |
+| | `K` | Jump to Korea waters |
+| | `A` | Jump to Alaska S-102 dataset area |
+| **Route Checking** | `L` | Show route validation evidence |
+| | `PgUp` / `PgDn` | Previous / Next page in route evidence |
+| | `Esc` | *(Chart mode)* Cancel route mode and clear overlays |
+| **Mouse Controls** | `Drag` | Pan map / rotate globe |
+| | `Wheel` | Smooth zoom anchored at cursor |
+| | `Left / Right Click` | *(Globe mode)* Left-click: select target point<br>*(Route mode)* Left-click: add waypoint / Right-click: run validation |
 
 ---
 
-## 📂 프로젝트 디렉토리 구조
+## 📂 Project Directory Structure
 
 ```text
 S100Viewer/
-├── S100Viewer.sln                    # Visual Studio 통합 솔루션 파일
-├── .gitignore                        # Git 제외 파일 설정
-├── README.md                         # 프로젝트 안내 문서 (본 문서)
+├── S100Viewer.sln                    # Visual Studio solution file
+├── .gitignore                        # Git ignore rules
+├── README.md                         # Project documentation (this file)
 ├── docs/
 │   └── images/
-│       └── main_screen.jpg           # 애플리케이션 메인 화면 스크린샷
+│       └── main_screen.jpg           # Main application screenshot
 │
-├── S100Viewer/                       # S100Viewer 메인 애플리케이션 소스
-│   ├── MainFrm.h / .cpp              # 리본 프레임 윈도우, CViewerRibbonVisualManager
-│   ├── res/ribbon.mfcribbon-ms       # 리본 UI 리소스 정의 XML
-│   ├── S100ViewerDoc.h / .cpp        # MFC Document 클래스
-│   ├── S100ViewerView.h / .cpp       # 메인 뷰, 이벤트 루프, 투영 정책 및 렌더링 조율
-│   ├── GlobeOverviewIntegration.inl  # 3D Globe Overview 및 OpenChartHere 회전 정합 로직
-│   ├── S101ViewerRenderWorker.*      # S-101 비동기 렌더링 작업자 스레드
-│   ├── S102ViewerLayer.*             # S-102 수심 표면 레이어 및 수심 질의
-│   ├── S104ViewerLayer.*             # S-104 조위 데이터 레이어
-│   ├── S104ViewerDialog.*            # S-104 시간/조위 제어 대화상자
-│   ├── S111ViewerLayer.*             # S-111 표층 조류 벡터 레이어
-│   ├── StrRuntimeAdapter.*           # S-57 STRLib 동적 로딩 및 듀얼퓨얼 어댑터
-│   ├── ViewerNavigationIntegration.* # 항로 안전 검사, S-124 및 UKC 종합 분석
-│   ├── ViewerChrome.h                # 네비게이션 바, 단축키 HUD, UI 컴포넌트
-│   ├── CMainSetting.*                # 등심선(Shallow/Safety/Deep) 수심 설정 다이얼로그
-│   ├── CDisplayRotate.*              # 화면 회전(0~359.9도) 설정 다이얼로그
-│   ├── GlobeViewModeSmoke.inl        # 지구본 개요 & 전환 검증 스모크 테스트
-│   ├── Polar*Smoke.inl               # 극지방 투영(Drag/Auto/S102/S104/S111) 스모크 테스트
-│   └── *Smoke.inl                    # 기타 단위 기능 및 인터랙션 스모크 테스트 루틴
+├── S100Viewer/                       # S100Viewer main application source
+│   ├── MainFrm.h / .cpp              # Ribbon frame window & CViewerRibbonVisualManager
+│   ├── res/ribbon.mfcribbon-ms       # Ribbon UI XML definition
+│   ├── S100ViewerDoc.h / .cpp        # MFC Document class
+│   ├── S100ViewerView.h / .cpp       # Main view, event loop, projection policy & rendering
+│   ├── GlobeOverviewIntegration.inl  # 3D Globe Overview & OpenChartHere rotation alignment
+│   ├── S101ViewerRenderWorker.*      # S-101 asynchronous render worker thread
+│   ├── S102ViewerLayer.*             # S-102 bathymetric surface layer & depth queries
+│   ├── S104ViewerLayer.*             # S-104 water level data layer
+│   ├── S104ViewerDialog.*            # S-104 time/water-level control dialog
+│   ├── S111ViewerLayer.*             # S-111 surface current vector layer
+│   ├── StrRuntimeAdapter.*           # S-57 STRLib dynamic loader & DualFuel adapter
+│   ├── ViewerNavigationIntegration.* # Route safety check, S-124 & UKC analysis
+│   ├── ViewerChrome.h                # Navigation bar, shortcut HUD & UI components
+│   ├── CMainSetting.*                # Depth contour settings dialog (Shallow/Safety/Deep)
+│   ├── CDisplayRotate.*              # Display rotation dialog (0.0°–359.9°)
+│   ├── GlobeViewModeSmoke.inl        # Globe overview & transition smoke tests
+│   ├── Polar*Smoke.inl               # Polar projection smoke tests (Drag/Auto/S102/S104/S111)
+│   └── *Smoke.inl                    # Additional feature & interaction smoke tests
 │
-└── STRLibrary/                       # GIS / 해양 공간정보 서드파티 엔진 및 라이브러리
-    ├── Release/library/              # 빌드용 헤더, lib 및 런타임 DLL (GDAL, HDF5, PROJ 등)
+└── STRLibrary/                       # Third-party GIS / maritime libraries
+    ├── Release/library/              # Headers, import libs, and runtime DLLs (GDAL, HDF5, PROJ, etc.)
     └── ...
 ```
 
 ---
 
-## 💻 빌드 및 실행 환경
+## 💻 Build and Runtime Environment
 
-### 필수 요구사항
+### Prerequisites
 - **OS**: Windows 10 / 11 (64-bit)
-- **IDE**: Visual Studio 2022 (v143 도구 집합 및 C++ MFC 구성 요소 설치 필수)
+- **IDE**: Visual Studio 2022 (v143 toolset and C++ MFC components required)
 - **SDK**: Windows 10/11 SDK
 
-### 빌드 절차
-1. 저장소를 로컬에 복제합니다:
+### Build Steps
+1. Clone the repository:
    ```bash
    git clone https://github.com/hoonyhoony/S100Viewer.git
    cd S100Viewer
    ```
-2. `S100Viewer.sln` 솔루션 파일을 Visual Studio 2022로 엽니다.
-3. 빌드 구성을 **`Release` / `x64`**로 설정합니다.
-4. 솔루션을 빌드합니다 (`Ctrl + Shift + B`).
-5. `STRLibrary`의 의존성 DLL 파일들이 실행 파일 출력 디렉터리(`x64/Release/`)에 위치하는지 확인 후 실행합니다.
+2. Open `S100Viewer.sln` in Visual Studio 2022.
+3. Select the **`Release` / `x64`** configuration.
+4. Build the solution (`Ctrl + Shift + B`).
+5. Ensure the required runtime DLLs from `NEXORA` and `STRLibrary` are accessible in the output directory (`x64/Release/`) before launching.
 
 ---
 
-## 🔒 라이선스
-본 소프트웨어와 포함된 알고리즘 및 엔진 어댑터 코드는 인가된 사용자 전용 독점 소프트웨어(Proprietary)입니다. 무단 복제, 배포 및 상업적 이용을 금합니다.
+## 🔒 License
+This software, including its source code and engine adapters, is proprietary and restricted to authorized users. Unauthorized reproduction, distribution, or commercial use is prohibited.
