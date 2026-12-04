@@ -115,7 +115,9 @@ copy /Y "C:\Projects\[Private]\NEXORA\NEXORA\bin\x64\Debug\lua51.dll" "$(OutDir)
 powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Projects\[Private]\NEXORA\scripts\Deploy-NexoraS102Viewer.ps1" -Configuration Debug -Destination "$(OutDir)."
 if errorlevel 1 exit /b 1
 powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Projects\[Private]\NEXORA\scripts\Deploy-NexoraS104Viewer.ps1" -Configuration Debug -Destination "$(OutDir)."
-powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Projects\[Private]\NEXORA\scripts\Deploy-NexoraS111Viewer.ps1" -Configuration $(Configuration) -Destination "$(OutDir)."</Command>
+powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Projects\[Private]\NEXORA\scripts\Deploy-NexoraS111Viewer.ps1" -Configuration $(Configuration) -Destination "$(OutDir)."
+if not exist "$(OutDir)assets" mkdir "$(OutDir)assets"
+copy /Y "$(ProjectDir)assets\world.200407.3x5400x2700.jpg" "$(OutDir)assets\world.200407.3x5400x2700.jpg"</Command>
     </PostBuildEvent>
     <Midl>
       <MkTypLibCompatible>false</MkTypLibCompatible>
@@ -205,7 +207,9 @@ copy /Y "C:\Projects\[Private]\NEXORA\NEXORA\bin\x64\Release\lua51.dll" "$(OutDi
 powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Projects\[Private]\NEXORA\scripts\Deploy-NexoraS102Viewer.ps1" -Configuration Release -Destination "$(OutDir)."
 if errorlevel 1 exit /b 1
 powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Projects\[Private]\NEXORA\scripts\Deploy-NexoraS104Viewer.ps1" -Configuration Release -Destination "$(OutDir)."
-powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Projects\[Private]\NEXORA\scripts\Deploy-NexoraS111Viewer.ps1" -Configuration $(Configuration) -Destination "$(OutDir)."</Command>
+powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Projects\[Private]\NEXORA\scripts\Deploy-NexoraS111Viewer.ps1" -Configuration $(Configuration) -Destination "$(OutDir)."
+if not exist "$(OutDir)assets" mkdir "$(OutDir)assets"
+copy /Y "$(ProjectDir)assets\world.200407.3x5400x2700.jpg" "$(OutDir)assets\world.200407.3x5400x2700.jpg"</Command>
     </PostBuildEvent>
     <Midl>
       <MkTypLibCompatible>false</MkTypLibCompatible>
@@ -230,6 +234,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Projects\[Private]\NEXOR
     <ClInclude Include="S100ViewerDoc.h" />
     <ClInclude Include="S100ViewerView.h" />
     <ClInclude Include="S102ViewerLayer.h" />
+    <ClInclude Include="GlobeSurfaceRenderer.h" />
     <ClInclude Include="S101ViewerRenderWorker.h" />
     <ClInclude Include="S101ViewerRenderIntegration.inl" />
     <ClInclude Include="S101ViewerRenderSmoke.inl" />
@@ -263,6 +268,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Projects\[Private]\NEXOR
     <ClCompile Include="S100ViewerDoc.cpp" />
     <ClCompile Include="S100ViewerView.cpp" />
     <ClCompile Include="S102ViewerLayer.cpp" />
+    <ClCompile Include="GlobeSurfaceRenderer.cpp" />
     <ClCompile Include="S101ViewerRenderWorker.cpp" />
     <ClCompile Include="S104ViewerLayer.cpp" />
     <ClCompile Include="S111ViewerLayer.cpp" />

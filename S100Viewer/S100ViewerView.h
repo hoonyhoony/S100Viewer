@@ -322,6 +322,7 @@ protected:
         double globeRotationDeg, double targetLonDeg, double targetLatDeg, uint32_t targetProjection) const;
     void DrawGlobeOverviewHud(CDC* dc, const CRect& viewport);
     void RunGlobeViewModeSmoke();
+    void RunGlobeVisualSmoke();
     afx_msg void OnGlobeOverview();
     afx_msg void OnUpdateGlobeOverview(CCmdUI* command);
     afx_msg void OnOpenChartHere();

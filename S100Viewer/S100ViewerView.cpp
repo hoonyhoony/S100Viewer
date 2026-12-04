@@ -10,6 +10,7 @@
 #include "S100ViewerView.h"
 #include "CMainSetting.h"
 #include "ViewerSettingsLayout.h"
+#include "GlobeSurfaceRenderer.h"
 
 #include <array>
 #include <algorithm>
@@ -485,7 +486,7 @@ bool CS100ViewerView::LoadViewerSettings()
 bool CS100ViewerView::SaveViewerView()
 {
     if (wcsstr(GetCommandLineW(), L"--s111-viewer-smoke")) return true;
-    if ((wcsstr(GetCommandLineW(), L"--s104-viewer-smoke") && !m_s104SmokeSave) || (wcsstr(GetCommandLineW(), L"--globe-viewmode-smoke") && !m_globeSmokeAllowSave) || wcsstr(GetCommandLineW(), L"--s102-viewer-smoke") || wcsstr(GetCommandLineW(), L"--alaska-viewer-smoke") || wcsstr(GetCommandLineW(), L"--polar-drag-smoke") || wcsstr(GetCommandLineW(), L"--polar-auto-smoke") || wcsstr(GetCommandLineW(), L"--polar-s102-smoke") || wcsstr(GetCommandLineW(), L"--polar-s104-smoke") || wcsstr(GetCommandLineW(), L"--polar-s111-smoke")) return true;
+    if ((wcsstr(GetCommandLineW(), L"--s104-viewer-smoke") && !m_s104SmokeSave) || (wcsstr(GetCommandLineW(), L"--globe-viewmode-smoke") && !m_globeSmokeAllowSave) || wcsstr(GetCommandLineW(), L"--globe-visual-smoke") || wcsstr(GetCommandLineW(), L"--s102-viewer-smoke") || wcsstr(GetCommandLineW(), L"--alaska-viewer-smoke") || wcsstr(GetCommandLineW(), L"--polar-drag-smoke") || wcsstr(GetCommandLineW(), L"--polar-auto-smoke") || wcsstr(GetCommandLineW(), L"--polar-s102-smoke") || wcsstr(GetCommandLineW(), L"--polar-s104-smoke") || wcsstr(GetCommandLineW(), L"--polar-s111-smoke")) return true;
     if (!m_context || m_settingsPath.empty()) return false;
     NxDepthPortrayalSettings depth{ sizeof(NxDepthPortrayalSettings) };
     if (nxGetDepthPortrayalSettings(m_context, &depth) != NX_OK) return false;
@@ -705,6 +706,11 @@ void CS100ViewerView::OnInitialUpdate()
         GetParentFrame()->ShowWindow(SW_SHOWNORMAL);
         GetParentFrame()->SetWindowPos(nullptr,50,50,1200,800,SWP_NOZORDER|SWP_NOACTIVATE);
         SetTimer(35,150,nullptr);
+    }
+    if (wcsstr(GetCommandLineW(), L"--globe-visual-smoke")) {
+        GetParentFrame()->ShowWindow(SW_SHOWNORMAL);
+        GetParentFrame()->SetWindowPos(nullptr,40,40,1280,820,SWP_NOZORDER|SWP_NOACTIVATE);
+        SetTimer(36,150,nullptr);
     }
     if (wcsstr(GetCommandLineW(), L"--drag-benchmark") != nullptr || wcsstr(GetCommandLineW(), L"--async-drag-smoke")) {
         m_renderBackend = "bgra";
@@ -1825,7 +1831,13 @@ void CS100ViewerView::UpdatePointerCoordinates(CPoint point)
     UiScope uiPhase{*this,L"pointer"};
     if (!m_context) return;
     double longitude = 0.0, latitude = 0.0;
-    if (nxScreenToGeo(m_context, point.x, point.y, &longitude, &latitude) != NX_OK) return;
+    NxResult res = m_globeOverviewMode
+        ? nxScreenToGeo(m_context, point.x, point.y, &longitude, &latitude)
+        : nxCameraScreenToGeo(m_context, point.x, point.y, &longitude, &latitude);
+    if (res != NX_OK && !m_globeOverviewMode) {
+        res = nxScreenToGeo(m_context, point.x, point.y, &longitude, &latitude);
+    }
+    if (res != NX_OK) return;
     if (auto* mainFrame = DYNAMIC_DOWNCAST(CMainFrame, GetParentFrame()))
         mainFrame->SetPointerCoordinates(latitude, longitude);
 }
@@ -2531,6 +2543,29 @@ void CS100ViewerView::OnDraw(CDC* pDC)
     const auto started = std::chrono::steady_clock::now();
     const NxResult result = nxRenderChartOverscan(m_context, viewWidth, viewHeight,
         width, height, stride, renderedPixels.data(), renderedPixels.size());
+    if (result == NX_OK && globeActive) {
+        wchar_t exeBuf[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, exeBuf, MAX_PATH);
+        const fs::path exeDir = fs::path(exeBuf).parent_path();
+        std::wstring fallbackLog;
+        if (GlobeSurfaceRenderer::Instance().EnsureLoaded(exeDir, fallbackLog)) {
+            double cLon = 0.0, cLat = 0.0, scale = 0.0, rot = 0.0;
+            if (nxScreenToGeo(m_context, static_cast<double>(viewWidth) * 0.5,
+                              static_cast<double>(viewHeight) * 0.5, &cLon, &cLat) == NX_OK &&
+                nxGetDisplayScale(m_context, &scale) == NX_OK) {
+                (void)nxGetRotationDegrees(m_context, &rot);
+                GlobeSurfaceRenderer::CameraParams cam{ cLon, cLat, rot, scale, width, height };
+                double compositeMs = 0.0;
+                (void)GlobeSurfaceRenderer::Instance().Composite(
+                    renderedPixels.data(), width, height, stride, cam, compositeMs);
+            }
+        } else if (!fallbackLog.empty()) {
+            OutputDebugStringW((L"[GlobeSurface] " + fallbackLog + L"\n").c_str());
+            TraceViewer(fallbackLog.c_str());
+            m_activityLog.push_back(CString(fallbackLog.c_str()));
+            if (m_activityLog.size() > 64) m_activityLog.pop_front();
+        }
+    }
     m_lastRenderMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
     if (m_exposedFrameRenderDue) {
         m_lastExposedFrameRenderAt = GetTickCount64();
@@ -3100,6 +3135,7 @@ void CS100ViewerView::OnTimer(UINT_PTR eventId)
     if (eventId == 33) { RunPolarS104Smoke(); return; }
     if (eventId == 34) { RunPolarS111Smoke(); return; }
     if (eventId == 35) { RunGlobeViewModeSmoke(); return; }
+    if (eventId == 36) { RunGlobeVisualSmoke(); return; }
     if (eventId == 21) { PollWaterLevelPreparation(); return; }
     if (eventId == 20) { RunLayerProfileSmoke(); return; }
     if (eventId == 19) { RunViewerChromeSmoke(); return; }
@@ -3417,6 +3453,7 @@ CS100ViewerDoc* CS100ViewerView::GetDocument() const
 #include "PolarS111Smoke.inl"
 #include "GlobeOverviewIntegration.inl"
 #include "GlobeViewModeSmoke.inl"
+#include "GlobeVisualSmoke.inl"
 
 #include "S111ViewerIntegration.inl"
 #include "S111ViewerSmoke.inl"
