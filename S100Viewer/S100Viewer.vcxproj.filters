@@ -129,6 +129,9 @@
     <ClInclude Include="S101ViewerRenderWorker.h">
       <Filter>헤더 파일\S100</Filter>
     </ClInclude>
+    <ClInclude Include="GlobeSurfaceRenderer.h">
+      <Filter>헤더 파일\Main</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="MainFrm.cpp">
@@ -168,6 +171,9 @@
       <Filter>소스 파일\Dlg</Filter>
     </ClCompile>
     <ClCompile Include="StrRuntimeAdapter.cpp">
+      <Filter>소스 파일\Main</Filter>
+    </ClCompile>
+    <ClCompile Include="GlobeSurfaceRenderer.cpp">
       <Filter>소스 파일\Main</Filter>
     </ClCompile>
   </ItemGroup>
