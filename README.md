@@ -89,7 +89,7 @@ This application uses the **NEXORA SDK** as its core hydrographic processing and
 
 ### 5. S-100 Part 15 Security & Digital Signatures
 - Supports the **IHO S-100 Part 15** data protection scheme for chart integrity and confidentiality.
-- Validates authorized datasets and digital signatures using `NEXORA.Part15.settings` and the credential callback (`SourceCredentialCallback`).
+- Registers the OEM operations from `NEXORA.Part15OemTest.dll` beside the executable for the public test profile. Protected sources use their Permit, Permit signature and the configured `part15_trust_root`.
 
 ---
 

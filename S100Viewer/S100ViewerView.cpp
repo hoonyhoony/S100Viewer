@@ -344,7 +344,7 @@ bool CS100ViewerView::LoadViewerSettings()
             << "permit_signature=\n"
             << "trust_policy=" << trust << "\n\n[S101.Source.usa]\nenabled=true\n"
             << "catalogue=" << Utf8(data/L"S101/S101_ROOT_US/CATALOG.XML") << '\n'
-            << "update_catalogue=\npermit=\npermit_signature=\ncredentials=\ntrust_policy=unsigned_plaintext\n"
+            << "update_catalogue=\npermit=\npermit_signature=\ntrust_policy=unsigned_plaintext\n"
             << "\n[S102]\nsources=noaa\nS102_portrayal_catalogue=" << Utf8(data/L"PC/102_Portrayal_Catalogue/S-102/CATALOGUES/102_Portrayal_Catalogue_3.0.0/PortrayalCatalog/portrayal_catalogue.xml") << '\n'
             << "\n[S102.Source.noaa]\nenabled=true\nformat=exchange_set\ncatalogue=" << Utf8(data/L"S102/NOAA/ed3.0.0/_CATALOG/CATALOG.XML") << "\ntrust_policy=unsigned_plaintext\n"
             << "\n[S104]\nsources=noaa\nS104_feature_catalogue=" << Utf8(data/L"FC/104_Feature_Catalogue/S-104/CATALOGUES/104_Feature Catalogue_2.0.0.xml") << '\n'

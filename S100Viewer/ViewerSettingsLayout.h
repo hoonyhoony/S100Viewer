@@ -26,7 +26,7 @@ struct ViewerSettingsDocument {
         if (key == "projection_data_root") return "PROJ";
         if (key == "part15_trust_root" || key == "sources" || key == "S101_feature_catalogue" || key == "S101_portrayal_catalogue" ||
             key == "S101_data_root" || key == "S101_update_data_root" || key == "S101_permit" ||
-            key == "S101_permit_signature" || key == "S101_credentials" || key == "S101_protected") return "S101";
+            key == "S101_permit_signature" || key == "S101_protected") return "S101";
         if (key == "S102_data_root" || key == "S102_portrayal_catalogue") return "S102";
         if (key.compare(0,5,"S111_")==0 && (key=="S111_data_root"||key=="S111_feature_catalogue"||key=="S111_allow_unsigned_plaintext"||key=="S111_allow_legacy_1_0")) return "S111";
         if (key == "S104_data_root" || key == "S104_feature_catalogue" ||
@@ -62,6 +62,7 @@ struct ViewerSettingsDocument {
             auto key = Trim(line.substr(0, separator));
             const auto value = Trim(line.substr(separator + 1));
             if (key.empty()) return false;
+            if (key == "S101_credentials" || (key == "credentials" && section.rfind("S101.Source.", 0) == 0)) continue;
             // Accept the singular spelling, but keep the established SDK host key on save.
             if (key == "prepared_cache_enable") key = "prepared_cache_enabled";
             if (IsSource(section)) {
@@ -102,7 +103,7 @@ struct ViewerSettingsDocument {
         emit("MAIN", {"world_shp", "prepared_cache_enabled", "prepared_cache_maximum_mebibytes", "prepared_cache_directory", "data_root"});
         emit("PROJ", {"projection_data_root"});
         emit("S101", {"S101_feature_catalogue", "S101_portrayal_catalogue", "part15_trust_root", "sources"});
-        const std::vector<std::string> sourceKeys = {"enabled", "catalogue", "update_catalogue", "permit", "permit_signature", "credentials", "trust_policy"};
+        const std::vector<std::string> sourceKeys = {"enabled", "catalogue", "update_catalogue", "permit", "permit_signature", "trust_policy"};
         const auto emitSources=[&](const std::string& product){
             auto prefix=product+".Source.";
             const std::vector<std::string> keys=product=="S101"?sourceKeys:std::vector<std::string>{"enabled","format","catalogue","data_path","trust_policy","allow_legacy_1_0"};
