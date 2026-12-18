@@ -60,9 +60,9 @@ graph TD
     end
 
     subgraph Legacy ENC Support
-        CoreController --> StrAdapter[StrRuntimeAdapter]
-        StrAdapter --> STRLib[STRLib.dll / HASP Dongle]
-        STRLib --> S57View[S-57 Native Window]
+        CoreController --> CevaAdapter[CevaS57Adapter]
+        CevaAdapter --> CEVA[CEVA.dll / S-52 Offscreen BGRA]
+        CEVA --> CevaStore[CEVA.Store & Chart/ S-57 Cells]
     end
 ```
 
@@ -109,11 +109,13 @@ This application uses the **NEXORA SDK** as its core hydrographic processing and
 
 ### 1. DualFuel (S-101 & S-57 Hybrid Synchronization)
 Enables mariners to compare legacy S-57 charts and new S-101 charts side by side during the IHO S-100 transition period.
-- **`StrRuntimeAdapter`**: Dynamically loads `STRLib.dll` at runtime (`LoadLibraryExW`) and checks Sentinel HASP hardware dongle licensing.
-- **Bidirectional Camera Sync**: Synchronizes center coordinates (lat/lon), display scale, and rotation angle in real time between the S-101 and S-57 viewports (`SyncCameraToS57`, `SyncCameraToS101`).
+- **`CevaS57Adapter`**: Integrates the **CEVA SDK** (`CEVA.dll`) with asynchronous chart ingestion into `CEVA.Store` and offscreen 32bpp BGRA S-52 rendering (`cevaPrepareScene` → `cevaCommitScene` → `cevaRenderBgra`).
+- **Seamless Wipe Comparison**: Renders S-101 on the left half and CEVA S-57 on the right half (or full-screen S-57) without native child `HWND` clipping workarounds.
+- **1:1 Camera & Display Sync**: Synchronizes center coordinates (lat/lon), display scale, rotation angle, display category (Base/Standard/All), color scheme (Day/Dusk/Night), and 2/4-Shade depth contours in real time (`SyncCameraToS57`, `SyncCameraToS101`).
 
 ### 2. Globe Overview & Polar Stereographic Projections
-- **Globe Overview (`GlobeOverviewIntegration.inl`)**:
+- **Globe Overview (`GlobeOverviewIntegration.inl`, `GlobeSurfaceRenderer`)**:
+  - Renders an offline **NASA Blue Marble Next Generation** (`5400 × 2700` JPEG) globe surface with atmospheric rim glow, fixed-seed starfield, terminator shading, and preserved SHP coastlines—falling back cleanly to the local NEXORA background if the asset is missing or corrupted.
   - Rotate and explore the globe in 3D, and click any point to place a target selection marker.
   - **`Open Chart Here` (`Enter`)**: Automatically selects the planar projection based on target latitude (Polar North/South at ≥75°, Mercator otherwise) and computes the True North-aligned chart rotation from the globe camera basis.
 - **Polar Projections & Auto/Manual Switching**:
@@ -144,17 +146,11 @@ Enables mariners to compare legacy S-57 charts and new S-101 charts side by side
 - **Framework**: Microsoft Foundation Classes (MFC Ribbon Framework), Win32 API
 - **Build System**: Visual Studio 2022 (MSVC Toolset v143), x64 Architecture
 
-### External GIS & Geospatial Libraries (`STRLibrary`)
-Integrates the following C/C++ open-source libraries and modules for geospatial and maritime data processing:
-
-```text
-STRLibrary
-├── Spatial & Projection : PROJ (proj_9.dll), GDAL, GEOS, SpatiaLite, Qhull
-├── Scientific Storage   : HDF5 (hdf5.dll, hdf5_hl.dll), NetCDF, Lerc
-├── Parsing & Network    : PugiXML, LibXML2, JSON-C, nlohmann/json, LibCURL, OpenSSL
-├── Graphic & Image      : LibTIFF, LibPNG, LibJPEG, WebP, zlib, zstd, minizip
-└── Hardware Security    : Sentinel HASP SRM (hasp_windows_x64)
-```
+### Core Engines & Libraries
+- **NEXORA Core SDK**: S-100 engine (`NEXORA.lib` / `NEXORA.dll`) and modular S-102, S-104, S-111, Catalogue, and Part 15 runtime components
+- **CEVA SDK**: In-house S-57 / S-63 / S-52 rendering and SENC store engine (`CEVA.lib` / `CEVA.dll`)
+- **Windows Imaging Component (WIC)**: Offline `5400 × 2700` Blue Marble JPEG decoding (`windowscodecs.lib`)
+- **Asset Attribution**: [NASA Blue Marble Asset Notice](docs/NASA_Blue_Marble_Notice.md)
 
 ---
 
@@ -207,32 +203,34 @@ S100Viewer/
 ├── .gitignore                        # Git ignore rules
 ├── README.md                         # Project documentation (this file)
 ├── docs/
+│   ├── NASA_Blue_Marble_Notice.md    # NASA Blue Marble asset metadata & attribution
 │   └── images/
 │       └── main_screen.jpg           # Main application screenshot
 │
 ├── S100Viewer/                       # S100Viewer main application source
+│   ├── assets/                       # Offline NASA Blue Marble JPEG texture
 │   ├── MainFrm.h / .cpp              # Ribbon frame window & CViewerRibbonVisualManager
 │   ├── res/ribbon.mfcribbon-ms       # Ribbon UI XML definition
 │   ├── S100ViewerDoc.h / .cpp        # MFC Document class
 │   ├── S100ViewerView.h / .cpp       # Main view, event loop, projection policy & rendering
 │   ├── GlobeOverviewIntegration.inl  # 3D Globe Overview & OpenChartHere rotation alignment
+│   ├── GlobeSurfaceRenderer.*        # Offline Blue Marble, atmosphere, stars & lighting
 │   ├── S101ViewerRenderWorker.*      # S-101 asynchronous render worker thread
 │   ├── S102ViewerLayer.*             # S-102 bathymetric surface layer & depth queries
 │   ├── S104ViewerLayer.*             # S-104 water level data layer
 │   ├── S104ViewerDialog.*            # S-104 time/water-level control dialog
 │   ├── S111ViewerLayer.*             # S-111 surface current vector layer
-│   ├── StrRuntimeAdapter.*           # S-57 STRLib dynamic loader & DualFuel adapter
+│   ├── CevaS57Adapter.*              # CEVA SDK S-57 offscreen BGRA & DualFuel adapter
 │   ├── ViewerNavigationIntegration.* # Route safety check, S-124 & UKC analysis
 │   ├── ViewerChrome.h                # Navigation bar, shortcut HUD & UI components
 │   ├── CMainSetting.*                # Depth contour settings dialog (Shallow/Safety/Deep)
 │   ├── CDisplayRotate.*              # Display rotation dialog (0.0°–359.9°)
 │   ├── GlobeViewModeSmoke.inl        # Globe overview & transition smoke tests
+│   ├── GlobeVisualSmoke.inl          # Offline Blue Marble visual & fallback smoke tests
 │   ├── Polar*Smoke.inl               # Polar projection smoke tests (Drag/Auto/S102/S104/S111)
 │   └── *Smoke.inl                    # Additional feature & interaction smoke tests
 │
-└── STRLibrary/                       # Third-party GIS / maritime libraries
-    ├── Release/library/              # Headers, import libs, and runtime DLLs (GDAL, HDF5, PROJ, etc.)
-    └── ...
+└── Chart/                            # Local S-57 ENC chart datasets (gitignored)
 ```
 
 ---
@@ -253,7 +251,7 @@ S100Viewer/
 2. Open `S100Viewer.sln` in Visual Studio 2022.
 3. Select the **`Release` / `x64`** configuration.
 4. Build the solution (`Ctrl + Shift + B`).
-5. Ensure the required runtime DLLs from `NEXORA` and `STRLibrary` are accessible in the output directory (`x64/Release/`) before launching.
+5. Ensure the required runtime DLLs from `NEXORA` and `CEVA` (`CEVA.dll`), along with `assets\world.200407.3x5400x2700.jpg`, are present in the output directory (`x64/Release/`)—handled automatically by the project's post-build events.
 
 ---
 

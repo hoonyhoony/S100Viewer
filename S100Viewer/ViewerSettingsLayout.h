@@ -35,7 +35,7 @@ struct ViewerSettingsDocument {
             key == "view_scale" || key == "depth_four_shades" || key == "depth_safety_depth_meters" ||
             key == "depth_shallow_contour_meters" || key == "depth_safety_contour_meters" ||
             key == "depth_deep_contour_meters") return "Viewer";
-        if (key == "dll_path" || key == "enc_data_root" || key == "program_data_root") return "S57";
+        if (key == "enc_data_root") return "S57";
         return {};
     }
     bool Read(std::istream& input) {
@@ -119,7 +119,7 @@ struct ViewerSettingsDocument {
         emitSources("S111");
         emit("S124", {"sources"});
         emitSources("S124");
-        emit("S57", {"dll_path", "enc_data_root", "program_data_root"});
+        emit("S57", {"enc_data_root"});
         emit("Viewer", {"render_backend", "view_center_latitude", "view_center_longitude", "view_scale", "depth_four_shades",
             "depth_safety_depth_meters", "depth_shallow_contour_meters", "depth_safety_contour_meters", "depth_deep_contour_meters"});
         return bool(output);

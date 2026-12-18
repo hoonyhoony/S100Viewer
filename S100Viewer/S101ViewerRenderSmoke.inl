@@ -646,8 +646,8 @@ void CS100ViewerView::RunWipeInteractionSmoke() {
         for(bool right:{false,true}) {
             CPoint start(right?w*3/4:w/4,h/2),end(start.x+(right?-45:45),start.y+24);
             double lon=0,lat=0;nxScreenToGeo(m_context,start.x,start.y,&lon,&lat);
-            if(right){POINT p{start.x,start.y};::MapWindowPoints(m_hWnd,m_strAdapter.GetViewHwnd(),&p,1);
-                ::SendMessage(m_strAdapter.GetViewHwnd(),WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(p.x,p.y));}
+            if(right){POINT p{start.x,start.y};
+                ::SendMessage(m_hWnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(p.x,p.y));}
             else OnLButtonDown(MK_LBUTTON,start);
             if(!check(m_dragging&&GetCapture()==this&&m_lastPoint==start,"host capture and full-client child input")){close();return;}
             OnMouseMove(MK_LBUTTON,end);
@@ -678,13 +678,13 @@ void CS100ViewerView::RunWipeInteractionSmoke() {
     if(!check(synced(),"S57-only pan synchronizes live camera")){close();return;}
     double oldScale=0;nxGetDisplayScale(m_context,&oldScale);
     CPoint wheel(w*3/4,h/2);ClientToScreen(&wheel);
-    ::SendMessage(m_strAdapter.GetViewHwnd(),WM_MOUSEWHEEL,MAKEWPARAM(0,120),MAKELPARAM(wheel.x,wheel.y));
+    ::SendMessage(m_hWnd,WM_MOUSEWHEEL,MAKEWPARAM(0,120),MAKELPARAM(wheel.x,wheel.y));
     if(!check(wait([&]{return !m_zoomAnimating;},5000),"S57-only wheel animation completes")){close();return;}
     double scale=0;nxGetDisplayScale(m_context,&scale);
     if(!check(scale < oldScale && synced() && checkHorizontalScale(), "S57-only wheel applies converted scale and center")) { close(); return; }
     OnDisplayMode();OnDisplayColor();
     if(!check(m_strAdapter.GetDisplayMode()==static_cast<int>(m_displayMode)&&
-        m_strAdapter.GetDisplayColor()==(m_palette==1?3:(m_palette==2?4:0)),"STR display settings readback")){close();return;}
+        m_strAdapter.GetDisplayColor()==static_cast<int>(m_palette),"CEVA S-57 display settings readback")){close();return;}
     m_displayModeState=ViewerDisplayMode::DualFuel;UpdatePaneLayout();RedrawMap();
     if(!check(precise(),"GPU recovery after S57-only")){close();return;}
     // A stale legacy completion must not re-enable the GPU after a mode switch.

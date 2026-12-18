@@ -248,6 +248,7 @@ BEGIN_MESSAGE_MAP(CS100ViewerView, CView)
     ON_MESSAGE(WM_S104_READY, &CS100ViewerView::OnS104Ready)
     ON_MESSAGE(WM_S104_ACTION, &CS100ViewerView::OnS104Action)
     ON_MESSAGE(WM_S101_FRAME_READY, &CS100ViewerView::OnAsyncFrameReady)
+    ON_MESSAGE(WM_CEVA_S57_READY, &CS100ViewerView::OnCevaS57Ready)
     ON_MESSAGE(WM_S101_GPU_PRESENTED, &CS100ViewerView::OnAsyncGpuPresented)
     ON_MESSAGE(WM_S102_READY, &CS100ViewerView::OnS102Ready)
     ON_COMMAND(ID_BUTTON_FUNC_S102, &CS100ViewerView::OnToggleS102)
@@ -399,17 +400,12 @@ bool CS100ViewerView::LoadViewerSettings()
             if(value=="true")m_s111Flags|=bit;else m_s111Flags&=~bit;
         }
         else if (m_sources.Set(key,value,settingsPath.parent_path())) {}
-        else if (key == "dll_path") {
-            const fs::path p = fs::u8path(value);
-            m_s57DllPath = p.is_relative() ? (settingsPath.parent_path() / p) : p;
-        }
         else if (key == "enc_data_root") {
             const fs::path p = fs::u8path(value);
             m_s57EncDataDir = p.is_relative() ? (settingsPath.parent_path() / p) : p;
         }
-        else if (key == "program_data_root") {
-            const fs::path p = fs::u8path(value);
-            m_s57ProgramDataDir = p.is_relative() ? (settingsPath.parent_path() / p) : p;
+        else if (key == "dll_path" || key == "program_data_root") {
+            // Legacy STRLib settings ignored after migrating to CEVA.
         }
         else if (key == "render_backend") {
             if (value == "bgra" || value == "gpu" || value == "auto") {
@@ -2156,7 +2152,7 @@ void CS100ViewerView::OnDraw(CDC* pDC)
         pDC->SetTextColor(RGB(235, 235, 235)); pDC->SetBkMode(TRANSPARENT);
         pDC->TextOutW(16, 16, m_status); return;
     }
-        if (m_displayModeState == ViewerDisplayMode::S57_Only) {
+    if (m_displayModeState == ViewerDisplayMode::S57_Only) {
         if (m_mapGpuHwnd && ::IsWindow(m_mapGpuHwnd)) ::ShowWindow(m_mapGpuHwnd, SW_HIDE);
         if (m_viewWidth!=static_cast<uint32_t>(rect.Width()) || m_viewHeight!=static_cast<uint32_t>(rect.Height())) {
             NxRenderSnapshot snapshot=nullptr; NxRenderSnapshotInfo info{sizeof(info)};
@@ -2167,9 +2163,7 @@ void CS100ViewerView::OnDraw(CDC* pDC)
             }
         }
         SyncCameraToS57();
-        pDC->SetTextColor(RGB(255, 255, 255));
-        pDC->SetBkMode(TRANSPARENT);
-        pDC->TextOutW(16, 16, L"[ S-57 (STRLib) ]");
+        DrawCevaS57Pane(pDC, rect);
         return;
     }
     CRect activeS101Rect;
@@ -2332,6 +2326,10 @@ void CS100ViewerView::OnDraw(CDC* pDC)
                 ::SetWindowPos(m_mapGpuHwnd, nullptr, newX, newY, newW, newH, SWP_NOZORDER | SWP_NOACTIVATE);
                 if (!isScaleMatching) ++m_zoomPreviewPresents;
             }
+            if (m_displayModeState == ViewerDisplayMode::DualFuel) {
+                SyncCameraToS57();
+                DrawCevaS57Pane(pDC, rect);
+            }
             RefreshViewerChrome();
             const double presentMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - presentStarted).count();
             m_benchmarkPresentTimes.push_back(std::chrono::steady_clock::now());
@@ -2439,6 +2437,10 @@ void CS100ViewerView::OnDraw(CDC* pDC)
         const int bltWidth = (m_displayModeState == ViewerDisplayMode::DualFuel) ? (static_cast<int>(viewWidth) / 2) : static_cast<int>(viewWidth);
         BitBlt(pDC->GetSafeHdc(), 0, 0, bltWidth, viewHeight,
             m_presentDC, 0, 0, SRCCOPY);
+        if (m_displayModeState == ViewerDisplayMode::DualFuel) {
+            SyncCameraToS57();
+            DrawCevaS57Pane(pDC, rect);
+        }
         DrawS111(pDC, rect);
         DrawRoutePanel(pDC, rect);
         DrawS102Panel(pDC, rect);
@@ -2480,6 +2482,10 @@ void CS100ViewerView::OnDraw(CDC* pDC)
                     ++m_zoomFlashCount;
                 }
             }
+            if (m_displayModeState == ViewerDisplayMode::DualFuel) {
+                SyncCameraToS57();
+                DrawCevaS57Pane(pDC, rect);
+            }
             return;
         }
         // An unsupported/not-yet-ready source must never fall back to a
@@ -2500,6 +2506,10 @@ void CS100ViewerView::OnDraw(CDC* pDC)
                     pDC->FillSolidRect(rect,RGB(30,42,55));
                     ++m_zoomFlashCount;
                 }
+            }
+            if (m_displayModeState == ViewerDisplayMode::DualFuel) {
+                SyncCameraToS57();
+                DrawCevaS57Pane(pDC, rect);
             }
             return;
         }
@@ -3296,7 +3306,7 @@ void CS100ViewerView::OnDisplayMode()
     }
     m_displayMode = next;
     if (m_strAdapter.IsInitialized()) {
-        m_strAdapter.Invalidate();
+        m_strAdapter.RequestRender(m_viewWidth > 0 ? m_viewWidth : 800u, m_viewHeight > 0 ? m_viewHeight : 600u);
     }
     const wchar_t* names[] = { L"Base", L"Standard", L"Other" };
     CString status;
@@ -3315,21 +3325,17 @@ void CS100ViewerView::OnDisplayColor()
         if (result != NX_OK) { SetStatus(Diagnostic(m_context, result)); return; }
     }
     if (m_strAdapter.IsInitialized()) {
-        const int targetColor=(next==1)?3:((next==2)?4:0);
-        if (!m_strAdapter.SetDisplayColor(targetColor)) {
+        if (!m_strAdapter.SetDisplayColor(static_cast<int>(next))) {
             uint32_t fallbacks=0;
             if(m_sceneLoaded)nxSetPortrayalMode(m_context,1,m_palette,&fallbacks);
-            m_strAdapter.SetDisplayColor((m_palette==1)?3:((m_palette==2)?4:0));
+            m_strAdapter.SetDisplayColor(static_cast<int>(m_palette));
             SetStatus(L"Display color update failed in S-57; previous palette restored.");
             return;
         }
     }
     m_palette = next;
     if (m_strAdapter.IsInitialized()) {
-        // Map Viewer Color: Day(0) -> DAY_BRIGHT(0), Dusk(1) -> SUNSET(3), Night(2) -> NIGHT(4)
-        int strColor = (next == 1) ? 3 : ((next == 2) ? 4 : 0);
-        (void)strColor;
-        m_strAdapter.Invalidate();
+        m_strAdapter.RequestRender(m_viewWidth > 0 ? m_viewWidth : 800u, m_viewHeight > 0 ? m_viewHeight : 600u);
     }
     ResetS102Settings();
     const wchar_t* names[] = { L"Day", L"Dusk", L"Night" };
@@ -3556,7 +3562,7 @@ static void WriteDualFuelLog(const wchar_t* msg) {
 
 bool CS100ViewerView::EnsureStrAdapter(CString& outErrorMessage)
 {
-    WriteDualFuelLog(L"[EnsureStrAdapter] Enter");
+    WriteDualFuelLog(L"[EnsureStrAdapter] Enter (CEVA)");
     if (m_strAdapter.IsInitialized()) {
         WriteDualFuelLog(L"[EnsureStrAdapter] Already initialized");
         return true;
@@ -3566,77 +3572,98 @@ bool CS100ViewerView::EnsureStrAdapter(CString& outErrorMessage)
     ::GetModuleFileNameW(nullptr, exePath, MAX_PATH);
     const fs::path exeDir = fs::path(exePath).parent_path();
 
-    // Respect configured projection root, otherwise fallback to exeDir / proj
-    fs::path projDir = m_sources.projectionRoot;
-    if (projDir.empty() || !fs::exists(projDir / L"proj.db")) {
-        projDir = exeDir / L"proj";
-    }
-    if (fs::exists(projDir / L"proj.db")) {
-        wchar_t existingProj[MAX_PATH] = { 0 };
-        size_t len = 0;
-        _wgetenv_s(&len, existingProj, MAX_PATH, L"PROJ_LIB");
-        if (len == 0 || !fs::exists(fs::path(existingProj) / L"proj.db")) {
-            _wputenv_s(L"PROJ_LIB", projDir.c_str());
-            _wputenv_s(L"PROJ_DATA", projDir.c_str());
+    fs::path encDir = m_s57EncDataDir;
+    try {
+        if (!encDir.empty() && encDir.is_relative()) encDir = fs::weakly_canonical(exeDir / encDir);
+    } catch (...) {}
+
+    std::error_code ec;
+    if (encDir.empty() || !fs::exists(encDir, ec)) {
+        const fs::path candidates[] = {
+            exeDir / L"Chart",
+            exeDir / L".." / L".." / L"Chart",
+            fs::path(LR"(C:\Projects\[Private]\S100Viewer\Chart)")
+        };
+        for (const auto& c : candidates) {
+            fs::path resolved = c;
+            try { resolved = fs::weakly_canonical(c); } catch (...) {}
+            if (fs::exists(resolved, ec) && fs::is_directory(resolved, ec)) {
+                encDir = resolved;
+                break;
+            }
         }
     }
 
-#ifdef _DEBUG
-    constexpr auto defaultStrDll = L"../../STRLibrary/Debug/library/STRLib.dll";
-#else
-    constexpr auto defaultStrDll = L"../../STRLibrary/Release/library/STRLib.dll";
-#endif
-    fs::path dllPath = m_s57DllPath.empty() ? (exeDir / defaultStrDll) : m_s57DllPath;
-    fs::path encDir = m_s57EncDataDir.empty() ? LR"(C:\STR\SMATRAN\ENCData)" : m_s57EncDataDir;
-    fs::path progDir = m_s57ProgramDataDir.empty() ? LR"(C:\STR\SMATRAN\ProgramData)" : m_s57ProgramDataDir;
-
-    try {
-        if (dllPath.is_relative()) dllPath = fs::weakly_canonical(exeDir / dllPath);
-        if (encDir.is_relative()) encDir = fs::weakly_canonical(exeDir / encDir);
-        if (progDir.is_relative()) progDir = fs::weakly_canonical(exeDir / progDir);
-    } catch (...) {}
-
-    CRect rect;
-    GetClientRect(&rect);
-    int s101Width = rect.Width() / 2;
-    int s57Width = rect.Width() - s101Width;
-
+    const fs::path storeDir = exeDir / L"CEVA.Store";
     std::wstring err;
-    WriteDualFuelLog(L"[EnsureStrAdapter] Calling m_strAdapter.Initialize...");
-    if (!m_strAdapter.Initialize(dllPath, encDir, progDir, m_hWnd, s101Width, 0, s57Width, rect.Height(), err)) {
+    WriteDualFuelLog((L"[EnsureStrAdapter] Initializing CEVA with chartDir=" + encDir.wstring()).c_str());
+    if (!m_strAdapter.Initialize(encDir, storeDir, GetSafeHwnd(), err)) {
         WriteDualFuelLog((L"[EnsureStrAdapter] Initialize FAILED: " + err).c_str());
         outErrorMessage = err.c_str();
         return false;
     }
 
-    HWND strHwnd = m_strAdapter.GetViewHwnd();
-    if (strHwnd && ::IsWindow(strHwnd)) {
-        ::SetWindowSubclass(strHwnd, StrChildSubclassProc, 1001, reinterpret_cast<DWORD_PTR>(m_hWnd));
-    }
-
     m_strAdapterInitialized = true;
-    // Apply current display mode and color to STR
-    int strColor = (m_palette == 1) ? 3 : ((m_palette == 2) ? 4 : 0);
-    if (!m_strAdapter.SetDisplayMode(static_cast<int>(m_displayMode)) || !m_strAdapter.SetDisplayColor(strColor)) {
-        outErrorMessage=L"S-57 display settings could not be applied.";
-        m_strAdapter.Show(false);
-        m_strAdapter.Shutdown();
-        m_strAdapterInitialized=false;
-        return false;
+    m_strAdapter.SetDisplayMode(static_cast<int>(m_displayMode));
+    m_strAdapter.SetDisplayColor(static_cast<int>(m_palette));
+    if (m_context) {
+        NxDepthPortrayalSettings depth{ sizeof(depth) };
+        if (nxGetDepthPortrayalSettings(m_context, &depth) == NX_OK) {
+            m_strAdapter.SetDepthSettings(!depth.four_shades, depth.shallow_contour_meters,
+                                          depth.safety_contour_meters, depth.safety_contour_meters,
+                                          depth.deep_contour_meters);
+        }
     }
-    WriteDualFuelLog(L"[EnsureStrAdapter] Initialize SUCCESS!");
+    WriteDualFuelLog(L"[EnsureStrAdapter] Initialize SUCCESS (CEVA)!");
     return true;
 }
 
 void CS100ViewerView::EnsureStrClipHost()
 {
-    if (m_strClipHostHwnd && ::IsWindow(m_strClipHostHwnd)) return;
-    CRect rect; GetClientRect(&rect);
-    m_strClipHostHwnd = ::CreateWindowExW(
-        0, L"STATIC", L"",
-        WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_VISIBLE,
-        0, 0, rect.Width(), rect.Height(),
-        m_hWnd, nullptr, AfxGetInstanceHandle(), nullptr);
+    // No longer needed with CEVA offscreen BGRA rendering.
+}
+
+LRESULT CS100ViewerView::OnCevaS57Ready(WPARAM, LPARAM)
+{
+    if (m_displayModeState != ViewerDisplayMode::S101_Only) {
+        Invalidate(FALSE);
+    }
+    return 0;
+}
+
+void CS100ViewerView::DrawCevaS57Pane(CDC* pDC, const CRect& rect)
+{
+    if (!pDC || rect.Width() <= 0 || rect.Height() <= 0) return;
+    const int cx = rect.Width();
+    const int cy = rect.Height();
+    const int s101W = (m_displayModeState == ViewerDisplayMode::DualFuel) ? (cx / 2) : 0;
+    const int s57W = cx - s101W;
+    if (s57W <= 0) return;
+
+    if (m_strAdapter.IsInitialized()) {
+        m_strAdapter.RequestRender(static_cast<uint32_t>(cx), static_cast<uint32_t>(cy));
+        if (!m_strAdapter.DrawToDC(pDC, s101W, 0, s101W, 0, s57W, cy)) {
+            pDC->FillSolidRect(CRect(s101W, 0, cx, cy), RGB(24, 34, 46));
+            pDC->SetTextColor(RGB(205, 220, 235));
+            pDC->SetBkMode(TRANSPARENT);
+            uint32_t instDone = 0, instTotal = 0;
+            bool instDoneFlag = false;
+            m_strAdapter.GetInstallProgress(instDone, instTotal, instDoneFlag);
+            CString msg;
+            if (!instDoneFlag && instTotal > 0) {
+                msg.Format(L"CEVA S-57 준비 중... (%u / %u)", instDone, instTotal);
+            } else {
+                msg = L"CEVA S-57 렌더링 중...";
+            }
+            pDC->TextOutW(s101W + 16, 16, msg);
+        }
+    } else {
+        pDC->FillSolidRect(CRect(s101W, 0, cx, cy), RGB(24, 34, 46));
+    }
+
+    if (m_displayModeState == ViewerDisplayMode::DualFuel) {
+        pDC->FillSolidRect(s101W, 0, 1, cy, RGB(60, 140, 165));
+    }
 }
 
 LRESULT CS100ViewerView::OnAsyncGpuPresented(WPARAM wParam, LPARAM)
@@ -3660,10 +3687,8 @@ void CS100ViewerView::UpdatePaneLayout()
         m_paneLayoutMode == mode && m_paneLayoutGpu == m_lastFrameWasGpu) return;
     m_paneLayoutWidth = cx; m_paneLayoutHeight = cy;
     m_paneLayoutMode = mode; m_paneLayoutGpu = m_lastFrameWasGpu;
-    EnsureStrClipHost();
 
     const bool canShowGpu = m_lastFrameWasGpu && (m_displayModeState != ViewerDisplayMode::S57_Only);
-    HWND strHwnd = m_strAdapter.GetViewHwnd();
 
     switch (m_displayModeState) {
     case ViewerDisplayMode::S101_Only:
@@ -3675,33 +3700,14 @@ void CS100ViewerView::UpdatePaneLayout()
                 ::ShowWindow(m_mapGpuHwnd, SW_HIDE);
             }
         }
-        if (m_strClipHostHwnd && ::IsWindow(m_strClipHostHwnd)) {
-            ::ShowWindow(m_strClipHostHwnd, SW_HIDE);
-        }
-        m_strAdapter.Show(false);
         break;
 
     case ViewerDisplayMode::DualFuel: {
         int s101W = cx / 2;
-        int s57W = cx - s101W;
-
-        // Wipe S101 GPU: Render full canvas cx x cy, clip visible region to left half [0, s101W)
         if (m_mapGpuHwnd && ::IsWindow(m_mapGpuHwnd)) {
             HRGN hRgn = ::CreateRectRgn(0, 0, s101W, cy);
             ::SetWindowRgn(m_mapGpuHwnd, hRgn, TRUE);
             ::SetWindowPos(m_mapGpuHwnd, nullptr, 0, 0, cx, cy, SWP_NOZORDER | SWP_NOACTIVATE | (canShowGpu ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
-        }
-
-        // Wipe S57: Clip host sits at [s101W, 0, s57W, cy], child placed at local x = -s101W with full width cx
-        if (m_strClipHostHwnd && ::IsWindow(m_strClipHostHwnd)) {
-            ::SetWindowPos(m_strClipHostHwnd, nullptr, s101W, 0, s57W, cy, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            if (strHwnd && ::IsWindow(strHwnd)) {
-                if (::GetParent(strHwnd) != m_strClipHostHwnd) {
-                    ::SetParent(strHwnd, m_strClipHostHwnd);
-                }
-                m_strAdapter.SetBounds(-s101W, 0, cx, cy);
-                m_strAdapter.Show(true);
-            }
         }
         break;
     }
@@ -3710,19 +3716,8 @@ void CS100ViewerView::UpdatePaneLayout()
         if (m_mapGpuHwnd && ::IsWindow(m_mapGpuHwnd)) {
             ::ShowWindow(m_mapGpuHwnd, SW_HIDE);
         }
-        if (m_strClipHostHwnd && ::IsWindow(m_strClipHostHwnd)) {
-            ::SetWindowPos(m_strClipHostHwnd, nullptr, 0, 0, cx, cy, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            if (strHwnd && ::IsWindow(strHwnd)) {
-                if (::GetParent(strHwnd) != m_strClipHostHwnd) {
-                    ::SetParent(strHwnd, m_strClipHostHwnd);
-                }
-                m_strAdapter.SetBounds(0, 0, cx, cy);
-                m_strAdapter.Show(true);
-            }
-        }
         break;
     }
-    // Native chart children may have been created or shown above the HUD.
     RefreshViewerChrome();
 }
 
@@ -3738,17 +3733,12 @@ void CS100ViewerView::SyncCameraToS57(bool invalidate)
     uint32_t fullH = (cl.Height() > 0) ? static_cast<uint32_t>(cl.Height()) : 600;
 
     double lon = 0.0, lat = 0.0, scale = 0.0;
-    if (nxScreenToGeo(m_context, static_cast<double>(fullW) * 0.5, static_cast<double>(fullH) * 0.5, &lon, &lat) == NX_OK &&
+    if (nxCameraScreenToGeo(m_context, static_cast<double>(fullW) * 0.5, static_cast<double>(fullH) * 0.5, &lon, &lat) == NX_OK &&
         nxGetDisplayScale(m_context, &scale) == NX_OK) {
-        const double strFactor = StrScaleFactor(lat);
-        const double requestedStrScale = scale * strFactor;
-        const double boundedStrScale = std::clamp(requestedStrScale, kStrMinScale, kStrMaxScale);
-        if (std::abs(boundedStrScale - requestedStrScale) > 1e-6) {
-            nxSetDisplayScale(m_context, boundedStrScale / strFactor);
-        }
+        const double boundedScale = std::clamp(scale, 1000.0, 100000000.0);
         double oldLon=0.0, oldLat=0.0, rotation=0.0;
         const bool haveCenter=m_strAdapter.GetCenter(oldLon,oldLat);
-        const int scaleValue=static_cast<int>(std::lround(boundedStrScale));
+        const int scaleValue=static_cast<int>(std::lround(boundedScale));
         (void)nxGetRotationDegrees(m_context,&rotation);
         bool changed=false;
         if (!haveCenter || std::abs(oldLon-lon)>1e-10 || std::abs(oldLat-lat)>1e-10) {
@@ -3757,7 +3747,7 @@ void CS100ViewerView::SyncCameraToS57(bool invalidate)
         if (m_strAdapter.GetScale()!=scaleValue) { m_strAdapter.SetScale(scaleValue); changed=true; }
         if (std::abs(m_strAdapter.GetRotate()-rotation)>1e-8) { m_strAdapter.SetRotate(rotation); changed=true; }
         if (invalidate && changed) {
-            m_strAdapter.Invalidate();
+            m_strAdapter.RequestRender(fullW, fullH);
         }
     }
     m_syncingCamera = false;
@@ -3769,13 +3759,12 @@ void CS100ViewerView::SyncCameraToS101()
     m_syncingCamera = true;
     double lon = 0.0, lat = 0.0;
     if (m_strAdapter.GetCenter(lon, lat)) {
-        int strScale = m_strAdapter.GetScale();
-        double strRotate = m_strAdapter.GetRotate();
+        int cevaScale = m_strAdapter.GetScale();
+        double cevaRotate = m_strAdapter.GetRotate();
         nxSetViewCenter(m_context, lon, lat);
-        const double boundedStrScale = std::clamp(static_cast<double>(strScale), kStrMinScale, kStrMaxScale);
-        nxSetDisplayScale(m_context, boundedStrScale / StrScaleFactor(lat));
-        if (strRotate >= 0.0 && strRotate < 360.0 && std::abs(strRotate - m_currentRotationDegrees) > 1e-4) {
-            m_currentRotationDegrees = strRotate;
+        if (cevaScale > 0) nxSetDisplayScale(m_context, static_cast<double>(cevaScale));
+        if (cevaRotate >= 0.0 && cevaRotate < 360.0 && std::abs(cevaRotate - m_currentRotationDegrees) > 1e-4) {
+            m_currentRotationDegrees = cevaRotate;
             nxSetRotationDegrees(m_context, m_currentRotationDegrees);
         }
         ScheduleSceneReload();
@@ -3882,7 +3871,7 @@ void CS100ViewerView::OnDisplayRotate()
                 AfxMessageBox(L"S-57 엔진 화면 회전 적용에 실패하여 이전 각도로 복구합니다.", MB_OK | MB_ICONWARNING);
                 return;
             }
-            m_strAdapter.Invalidate();
+            m_strAdapter.RequestRender(m_viewWidth > 0 ? m_viewWidth : 800u, m_viewHeight > 0 ? m_viewHeight : 600u);
         }
 
         m_currentRotationDegrees = newRot;

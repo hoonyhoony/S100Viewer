@@ -11,5 +11,5 @@ Release/
 *.ilk
 *.tlog
 *.log
-EOF
 *.aps
+Chart/

@@ -16,7 +16,7 @@
 #include <deque>
 #include "ViewerNavigationIntegration.h"
 #include "ViewerWaterLevelPreparation.h"
-#include "StrRuntimeAdapter.h"
+#include "CevaS57Adapter.h"
 #include "CDisplayRotate.h"
 
 enum class ViewerDisplayMode {
@@ -415,7 +415,7 @@ protected:
     uint64_t m_layoutGeneration{ 0 };
     void GetActiveS101Viewport(CRect& outRect, uint32_t& outW, uint32_t& outH) const;
     HWND m_strClipHostHwnd = nullptr;
-    StrRuntimeAdapter m_strAdapter;
+    CevaS57Adapter m_strAdapter;
     bool m_strAdapterInitialized = false;
     bool m_syncingCamera = false;
     double m_currentRotationDegrees = 0.0;
@@ -424,9 +424,7 @@ protected:
     bool m_paneLayoutGpu = false;
     double m_frameCenterLon = 0.0;
     double m_frameCenterLat = 0.0;
-    std::filesystem::path m_s57DllPath;
     std::filesystem::path m_s57EncDataDir;
-    std::filesystem::path m_s57ProgramDataDir;
 
     void EnsureStrClipHost();
     bool EnsureStrAdapter(CString& outErrorMessage);
@@ -438,6 +436,8 @@ protected:
     afx_msg void OnDualFuel();
     afx_msg void OnDisplayRotate();
     afx_msg void OnUpdateDisplayRotate(CCmdUI* command);
+    void DrawCevaS57Pane(CDC* pDC, const CRect& rect);
+    afx_msg LRESULT OnCevaS57Ready(WPARAM, LPARAM);
     afx_msg LRESULT OnStrCameraChanged(WPARAM, LPARAM);
     afx_msg LRESULT OnAsyncGpuPresented(WPARAM, LPARAM);
 
